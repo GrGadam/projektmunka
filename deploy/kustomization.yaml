@@ -12,4 +12,4 @@ resources:
 images:
   - name: ghcr.io/change-me/mc-monitor
     newName: ghcr.io/grgadam/projektmunka
-    newTag: sha-462582a7372b
+    newTag: sha-6a91ce2eede2
