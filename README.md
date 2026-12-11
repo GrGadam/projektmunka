@@ -5,6 +5,8 @@ Minecraft Java Edition szerverek állapotát figyelő szolgáltatás. A felhaszn
 SQLite-ba kerül, és HTTP API-n lekérdezhető: él-e a szerver, hányan vannak rajta, mennyi a
 késleltetés, milyen verziót futtat.
 
+További dokumentáció: `AI_AUDIT.md` (döntések), `docs/EVIDENCE.md` (futási bizonyítékok).
+
 ## Architektúra
 
 ```
@@ -129,6 +131,9 @@ Ha a sync elakad, `make app-status` kiírja az Argo feltétel üzenetét; `authe
 = hiányzó repo hitelesítés.
 
 Tesztek: `make deps` egyszer, utána `make test` (33 teszt, mcstatus mockolva), lint: `make lint`.
+A tesztek lefedik a felvétel/status/history folyamatokat (201, 404, 409, 20 célpont limit), a
+SSRF-védelmet (9 tiltott cím, feloldhatatlan host, hibás host/port, vegyes DNS-válasz) és a
+hibautakat (DB kiesés 503 + readyz recovery, `BAD_VERSION` 500, `CHAOS_5XX` 500).
 
 ## Fontosabb make célok
 

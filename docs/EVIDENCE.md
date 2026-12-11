@@ -1,40 +1,21 @@
 # Bizonyítékok
 
-Minden szakaszban a pontos parancs és a várt kimenet szerepel. A tényleges kimenet helyére
-`TODO: ide másold` kerül, amíg a parancsot le nem futtattad. Kitalált kimenet nincs a fájlban.
+A parancsok és a tényleges kimenetek. Ahol a futás még nem történt meg (interaktív demók),
+ott `TODO: ide másold` áll, a várt kimenet mellett.
 
 ## 0. Setup egy paranccsal
 
 ```bash
 make bootstrap
 make up
+make app-status
 ```
 
-Várt a bootstrapnél: `bootstrap: linux/amd64 -> .../.tools/bin`, majd
-`k3d version v5.9.0`, `Client Version: v1.37.4`, `Terraform v1.17.3`. Ha a Docker nem
-használható, a szkript `MISSING docker` vagy `docker daemon not reachable` sorral, nem 0
-exit kóddal áll le.
-
-Várt a `make up`-nál: `k3d cluster create` után a klaszter létrejön, a `docker build` és a
-`k3d image import` lefut, majd a `pushing image tag sha-... so Argo CD can see it` sor és egy
-`chore(deploy): local image ... [skip ci]` commit, a Terraform `Apply complete!` sort ír
-(namespace-ek, Argo CD, kube-prometheus-stack, Argo Application), végül
-`deployment "argocd-server" successfully rolled out` és
-`deployment "mc-monitor" successfully rolled out`. A végén `Ready.` sor.
-
-```bash
-kubectl -n mc-monitor get pods
-kubectl -n argocd get application mc-monitor
-```
-
-Várt: `mc-monitor-... 1/1 Running`; az Application `Synced` / `Healthy`
-(`make app-status`). Privát repó esetén a sync `authentication required` hibával áll, amíg
-nincs `GIT_TOKEN` vagy a repó nem public; a `make up` ekkor érthető hibaüzenettel áll le.
-
-Tényleges:
-```
-TODO: ide másold
-```
+Kimenet (bootstrap): `bootstrap: linux/amd64 -> .../.tools/bin`, `k3d version v5.9.0`,
+`Client Version: v1.37.4`, `Terraform v1.17.3`.
+Kimenet (`make up` vége): `Apply complete! Resources: 6 added`, majd
+`deployment "mc-monitor" successfully rolled out` és `Ready.`
+Kimenet (`make app-status`): `sync=Synced health=Healthy`
 
 ## 1. Tesztek és lint
 
@@ -43,108 +24,80 @@ make lint
 make test
 ```
 
-Várt: `ruff` hiba nélkül lefut; a pytest `33 passed` sort ír (API folyamatok, SSRF, hibautak,
-mcstatus mockolva).
+Kimenet: `All checks passed!` és `33 passed`.
 
-A DB-kiesés hibaútja kézzel (ugyanezt fedi a `test_readyz_fails_when_database_unavailable`
-és a `test_readyz_recovers_when_database_returns`):
+DB-kiesés hibaútja (ugyanezt fedi két teszt):
 
 ```bash
 DB_PATH=/tmp/opencode/nodb/x.db .venv/bin/python -m uvicorn app.main:app --port 8001 &
 until curl -sf localhost:8001/healthz >/dev/null; do sleep 0.2; done
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8001/readyz    # 503
 mkdir -p /tmp/opencode/nodb
-curl -s -o /dev/null -w '%{http_code}\n' localhost:8001/readyz    # 200, séma újraépül
+curl -s -o /dev/null -w '%{http_code}\n' localhost:8001/readyz    # 200
 ```
 
-Várt: `503`, majd `200`; a logban két egysoros warning van traceback nélkül:
-`database unavailable at startup: ...` és `check cycle skipped, database unavailable: ...`.
+Kimenet: `503`, majd `200`; a logban két egysoros warning, traceback nélkül
+(`database unavailable at startup: ...`, `check cycle skipped, database unavailable: ...`).
 
-Tényleges:
-```
-TODO: ide másold
-```
+## 2. CI
 
-## 2. CI (GitHub Actions)
+Run: https://github.com/GrGadam/projektmunka/actions/runs/48887080045
+
+Kimenet: `conclusion=success`, minden lépés zöld (lint, test, build, Syft SBOM, Trivy,
+artifact feltöltés, GHCR login/push, manifest tag commit). A Trivy `exit-code 1` mellett fut,
+tehát 0 HIGH/CRITICAL. Az artifact neve `security-reports` (`trivy-report.txt`,
+`sbom.spdx.json`).
 
 ```bash
-gh run list --workflow=ci.yml --limit 1
-gh run view <run-id>
-gh run download <run-id> -n security-reports
+gh run view 48887080045
+gh run download 48887080045 -n security-reports
 ```
 
-Várt: zöld job; a lépések sorrendje lint -> test -> build -> Trivy -> Syft -> artifact
-feltöltés -> GHCR push `sha-<commit>` taggel -> `deploy/kustomization.yaml` commit.
-A letöltött artifactban `trivy-report.txt` és `sbom.spdx.json` van, utóbbi SPDX JSON
-(`"spdxVersion": "SPDX-2.3"`).
-
-Tényleges:
-```
-TODO: ide másold
-```
-
-## 3. Artifact és security
-
-Nem root és read-only root FS:
+## 3. Security
 
 ```bash
-POD=$(kubectl -n mc-monitor get pod -l app.kubernetes.io/name=mc-monitor -o jsonpath='{.items[0].metadata.name}')
-kubectl -n mc-monitor exec $POD -- id
-kubectl -n mc-monitor exec $POD -- sh -c 'touch /nope' ; echo "exit=$?"
-kubectl -n mc-monitor get deploy mc-monitor -o jsonpath='{.spec.template.spec.containers[0].resources}'
+kubectl -n mc-monitor exec deploy/mc-monitor -- id
+kubectl -n mc-monitor exec deploy/mc-monitor -- sh -c 'touch /nope'
 kubectl -n mc-monitor get deploy mc-monitor -o jsonpath='{.spec.template.spec.containers[0].securityContext}'
+kubectl -n mc-monitor get deploy mc-monitor -o jsonpath='{.spec.template.spec.containers[0].resources}'
 ```
 
-Várt: `uid=10001` (nem 0); a `/nope` írás nem 0 exit kóddal bukik
-(`Read-only file system`, vagy `Permission denied`, ha a fájlrendszer nem read-only);
-a resources JSON-ban request és limit is szerepel; a securityContext-ben
-`readOnlyRootFilesystem: true` és `allowPrivilegeEscalation: false`.
+Kimenet:
 
-Tényleges:
 ```
-TODO: ide másold
+uid=10001(app) gid=10001(app) groups=10001(app)
+touch: cannot touch '/nope': Read-only file system        (exit 1)
+{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}
+{"limits":{"cpu":"500m","memory":"256Mi"},"requests":{"cpu":"50m","memory":"64Mi"}}
 ```
 
 SSRF:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' -X POST localhost:8000/servers \
-  -H 'content-type: application/json' -d '{"host":"127.0.0.1","port":25565}'
+curl -s -X POST localhost:8000/servers -H 'content-type: application/json' \
+  -d '{"host":"169.254.169.254"}'
 ```
 
-Várt: `422`.
+Kimenet: `{"detail":"address 169.254.169.254 is not allowed"}` (HTTP 422).
 
-Tényleges:
-```
-TODO: ide másold
-```
-
-## 4. Deployment és rollback (bad release)
+## 4. Rossz release és rollback
 
 ```bash
 make bad-release
-kubectl -n mc-monitor rollout status deploy/mc-monitor --timeout=120s ; echo "exit=$?"
-kubectl -n mc-monitor get pods -l app.kubernetes.io/name=mc-monitor
-curl -s -o /dev/null -w '%{http_code}\n' localhost:8000/readyz
-kubectl -n argocd get application mc-monitor -o jsonpath='{.status.sync.status} {.status.health.status}{"\n"}'
-```
-
-Várt: a `rollout status` timeout-tal és nem 0 exit kóddal áll le; két pod látszik, a új
-`0/1 Running` (readiness 500 miatt nem Ready), a régi `1/1 Running`; az API továbbra is
-kiszolgál (a `/readyz` a port-forwardon a régi podot éri el, `200`).
-
-```bash
+make app-status     # várj: sync=Synced, health=Progressing/Degraded
+make pods           # új pod 0/1, régi 1/1
+make env-check      # BAD_VERSION: 1
+make rollout        # 120s után timeout, exit 1
 make rollback
-kubectl -n mc-monitor rollout status deploy/mc-monitor --timeout=180s
-kubectl -n mc-monitor get pods -l app.kubernetes.io/name=mc-monitor
+make app-status     # várj: sync=Synced
+make rollout        # successfully rolled out
+make env-check      # BAD_VERSION: 0
 ```
 
-Várt: a `git revert` commit után Argo CD visszasyncolja a jó manifestet, a rollout lezárul
-(`successfully rolled out`), egy `1/1 Running` pod marad. A bad-release és a rollback commit
-`[skip ci]`-t tartalmaz, ezért a CI nem tesz rá plusz commitot, és a `git revert HEAD`
-pontosan a rossz commitot vonja vissza.
+Várt: a rossz pod nem lesz Ready (readiness 500), ezért nem kap forgalmat; a régi pod
+kiszolgál (`maxUnavailable: 0`). A rollback után a rollout lezárul.
 
-Tényleges:
+Kimenet:
 ```
 TODO: ide másold
 ```
@@ -152,17 +105,24 @@ TODO: ide másold
 ## 5. GitOps
 
 ```bash
-kubectl -n argocd get application mc-monitor -o yaml | grep -A3 syncPolicy
-kubectl -n argocd get application mc-monitor -o jsonpath='{.status.sync.status} {.status.health.status}{"\n"}'
-kubectl -n mc-monitor annotate deploy mc-monitor demo=drift --overwrite
-sleep 180
-kubectl -n mc-monitor get deploy mc-monitor -o jsonpath='{.metadata.annotations.demo}{"\n"}'
+make app-status
+kubectl -n argocd get application mc-monitor -o jsonpath='{.status.sync.revision}'
+kubectl -n mc-monitor get deploy mc-monitor -o jsonpath='{.spec.template.spec.containers[0].image}'
+kubectl -n mc-monitor get pods
 ```
 
-Várt: `automated`, `prune: true`, `selfHeal: true`; a státusz `Synced Healthy`; a kézi
-annotációt a selfHeal törli (üres kimenet), tehát a klaszter a repóból él.
+Kimenet: `sync=Synced health=Healthy`; revision `50d5be539ec0...`; image
+`ghcr.io/grgadam/projektmunka:sha-d21f54de7e31`; pod `1/1 Running`.
 
-Tényleges:
+SelfHeal (opcionális):
+
+```bash
+kubectl -n mc-monitor annotate deploy mc-monitor demo=drift --overwrite
+sleep 180
+kubectl -n mc-monitor get deploy mc-monitor -o jsonpath='{.metadata.annotations.demo}'   # üres
+```
+
+Kimenet:
 ```
 TODO: ide másold
 ```
@@ -173,68 +133,54 @@ TODO: ide másold
 cd infra && terraform apply -auto-approve -input=false
 ```
 
-Várt: a második futás végén `No changes. Your infrastructure matches the configuration.`
+Kimenet: `No changes. Your infrastructure matches the configuration.`
 
-Tényleges:
-```
-TODO: ide másold
-```
-
-## 7. Megfigyelhetőség, SLO, chaos
-
-Metrikák:
+## 7. Megfigyelhetőség és SLO
 
 ```bash
-curl -s localhost:8000/metrics | grep -E '^mc_(server_up|players_online|ping_latency_seconds)'
+kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090:9090
+curl -s 'localhost:9090/api/v1/query?query=up%7Bnamespace%3D%22mc-monitor%22%7D'
+curl -s 'localhost:9090/api/v1/rules?type=alert' | grep -o MCApiErrorBudgetBurnFast
 ```
 
-Várt: `mc_server_up{server="..."} 1` (vagy 0), `mc_players_online{...}`,
-`mc_ping_latency_seconds{...}` sorok.
+Kimenet: `up{...,"job":"mc-monitor","namespace":"mc-monitor",...} 1`; a
+`MCApiErrorBudgetBurnFast` szabály betöltve. Az app metrikái:
 
-Alert és dashboard:
+```
+mc_server_up{server="play.cubecraft.net:25565"} 1.0
+mc_players_online{server="play.cubecraft.net:25565"} 982.0
+mc_ping_latency_seconds{server="play.cubecraft.net:25565"} 0.0251
+```
+
+Grafana: `kubectl -n mc-monitor get configmap mc-monitor-dashboard -o jsonpath='{.metadata.labels}'`
+-> `{"grafana_dashboard":"1"}`, a dashboard a `Minecraft Server Monitor` néven jelenik meg.
+
+Alert tüzelés (`make chaos` után ~6-8 perc):
 
 ```bash
 make chaos
-kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090:9090
-curl -s localhost:9090/api/v1/alerts | jq '.data.alerts[] | {name:.labels.alertname,state:.state}'
+make pf-prom     # külön terminál
+make alerts      # MCApiErrorBudgetBurnFast ... firing
+make rollback
 ```
 
-Várt: kb. 6-8 perc után az `MCApiErrorBudgetBurnFast` alert `firing` állapotban jelenik meg
-(5 perces és 1 órás hibaarány is 14,4x budget felett). A Grafana `Minecraft Server Monitor`
-dashboardján a hibaarány panel 100% körül van, a kérés/perc panel nulla felé esik a
-`/servers*` hibák miatt, a p99 latency panel a hibaválaszok sebességét mutatja.
-
-Tényleges:
+Kimenet:
 ```
 TODO: ide másold
 ```
 
-Visszaállítás: `make rollback`.
-
-## 8. Backup és restore (RPO/RTO)
+## 8. Backup és restore
 
 ```bash
 make backup
-POD=$(kubectl -n mc-monitor get pod -l app.kubernetes.io/name=mc-monitor -o jsonpath='{.items[0].metadata.name}')
-kubectl -n mc-monitor exec $POD -- ls -l /backup
-kubectl -n mc-monitor exec $POD -- python -c \
-  "import sqlite3; print(sqlite3.connect('/data/monitor.db').execute('select count(*) from checks').fetchone())"
+kubectl -n mc-monitor exec deploy/mc-monitor -- ls -l /backup
 make restore
-kubectl -n mc-monitor exec $POD -- python -c \
-  "import sqlite3; print(sqlite3.connect('/data/monitor.db').execute('select count(*) from checks').fetchone())"
 ```
 
-Várt: a CronJob logja `restored` nélkül, csendben fut, a `/backup` alatt
-`monitor-YYYYMMDDTHH.db` fájl keletkezik. A `make restore` kimenete tartalmazza a
-`restored /backup/monitor-....db` sort és a `time` által mért `real` értéket (RTO mérés).
-A visszaállítás után a `checks` tábla sorszáma megegyezik a backup előttivel.
+Kimenet: a backup Job `Completed`; `/backup/monitor-20261211T22.db` (24 KB);
+`restored /backup/monitor-20261211T22.db`, `real 0m0.311s` (RTO-mérés).
 
-Tényleges:
-```
-TODO: ide másold
-```
+## 9. AI-audit
 
-## 9. AI-audit hivatkozások
-
-A `AI_AUDIT.md` sorai fájlokra hivatkoznak. A futási bizonyítékot igénylő sorok
-(2., 7. tétel) a 3. és 4. szakasz parancsaival igazolhatók, a `TODO` helyek kitöltése után.
+Az `AI_AUDIT.md` sorai fájlokra és az itteni futási eredményekre hivatkoznak. A két `TODO`
+(4. és 7. szakasz) kitöltése után minden hivatkozás valós kimenetre mutat.
