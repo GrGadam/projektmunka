@@ -45,7 +45,7 @@ jobs:
         run: docker build -f app/Dockerfile -t "$IMAGE:$TAG" .
 
       - name: Trivy image scan (fails on HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.28.0 # ELLENŐRIZD: aktuális action verzió
+        uses: aquasecurity/trivy-action@v0.36.0 # ELLENŐRIZD: a tag v-prefixes; 0.28.0 nem létezik
         with:
           image-ref: ${{ env.IMAGE }}:${{ env.TAG }}
           severity: HIGH,CRITICAL

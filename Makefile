@@ -16,7 +16,8 @@ GIT_TOKEN ?=
 SYNC_WAIT ?= 300
 
 .PHONY: bootstrap up down deps test lint image cluster terraform sync port-forward \
-        argocd-password bad-release rollback chaos backup restore restore-apply urls app-status
+        argocd-password bad-release rollback chaos backup restore restore-apply urls app-status \
+        pods rollout env-check pf-api pf-prom pf-grafana alerts
 
 # First run on any machine: pinned k3d/kubectl/terraform into .tools/bin + test deps.
 bootstrap:
@@ -57,6 +58,31 @@ app-status:
 		-o jsonpath='sync={.status.sync.status} health={.status.health.status}{"\n"}'
 	@kubectl -n argocd get application mc-monitor \
 		-o jsonpath='{range .status.conditions[*]}{.type}: {.message}{"\n"}{end}'
+
+# kubectl without touching your shell PATH (works in fish too).
+pods:
+	kubectl -n $(NS) get pods -o wide
+
+rollout:
+	kubectl -n $(NS) rollout status deploy/mc-monitor --timeout=120s
+
+env-check:
+	@echo "image:       $$(kubectl -n $(NS) get deploy mc-monitor -o jsonpath='{.spec.template.spec.containers[0].image}')"
+	@echo "BAD_VERSION: $$(kubectl -n $(NS) get deploy mc-monitor -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="BAD_VERSION")].value}')"
+	@echo "CHAOS_5XX:   $$(kubectl -n $(NS) get deploy mc-monitor -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="CHAOS_5XX")].value}')"
+
+pf-api:
+	kubectl -n $(NS) port-forward svc/mc-monitor 8000:80
+
+pf-prom:
+	kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090:9090
+
+pf-grafana:
+	kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80
+
+alerts:
+	@curl -s localhost:9090/api/v1/alerts \
+		| tr ',' '\n' | grep -E '"alertname"|"state"' | sed 's/[{}" ]//g' | paste - -
 
 sync:
 	kubectl -n argocd rollout status deploy/argocd-server --timeout=600s

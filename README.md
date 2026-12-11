@@ -88,9 +88,10 @@ tartományt is). A ping a validált IP-re megy, nem a hostnévre. Ping timeout 3
 
 A többi CLI-t (`k3d`, `kubectl`, `terraform`) a `make bootstrap` letölti a `.tools/bin`-be:
 pinelt verziók, sha256 ellenőrzés, root nélkül, idempotensen. A `Makefile` a `.tools/bin`-t
-a PATH elejére teszi, tehát a `make` célok és a kézi `kubectl` is ezt használja (a saját
-shellben: `export PATH="$PWD/.tools/bin:$PATH"`). Helm CLI nem kell, a chartokat a Terraform
-helm provider telepíti.
+a PATH elejére teszi, tehát a `make` célok mindig ezt használják. Kézi `kubectl`hez:
+bash/zsh `export PATH="$PWD/.tools/bin:$PATH"`, fish `fish_add_path $PWD/.tools/bin`
+(vagy használd a `make` célokat: `pods`, `rollout`, `pf-api`). Helm CLI nem kell, a chartokat
+a Terraform helm provider telepíti.
 
 Kézi átírás nincs: a `make up` az `origin` remote-ból származtatja az image nevet (kisbetűs
 GHCR útvonal) és az Argo CD repo URL-t. Ellenőrzés: `make urls`. Felülírás kellős esetben:
@@ -136,6 +137,9 @@ Tesztek: `make deps` egyszer, utána `make test` (33 teszt, mcstatus mockolva), 
 | `make bootstrap` | pinelt k3d/kubectl/terraform a `.tools/bin`-be + `.venv` (első futás) |
 | `make urls` | kiírja az `origin`-ból származtatott git URL-t, image nevet, taget |
 | `make app-status` | Argo Application sync/health állapot + feltétel üzenetek |
+| `make pods` / `make rollout` / `make env-check` | podok, rollout állapot, `BAD_VERSION`/`CHAOS_5XX` értékek |
+| `make pf-api` / `make pf-prom` / `make pf-grafana` | port-forward az API-hoz, Prometheushoz, Grafanához |
+| `make alerts` | a Prometheus aktuális alertjei (a `pf-prom` mellett) |
 | `make up` / `make down` | klaszter + image + Terraform + Argo CD ki-/bekapcsolás |
 | `make test` / `make lint` | pytest / ruff |
 | `make bad-release` | `BAD_VERSION=1` commit -> readiness 500, rollout beragad |
@@ -143,6 +147,37 @@ Tesztek: `make deps` egyszer, utána `make test` (33 teszt, mcstatus mockolva), 
 | `make chaos` | `CHAOS_5XX=1` commit -> 5xx a `/servers*` végpontokon, readiness zöld |
 | `make backup` | kézi backup Job a CronJob sablonból |
 | `make restore` | adat törlése + visszaállítás a legfrissebb backupból, RTO mérés |
+
+## Demók (bizonyítékokhoz)
+
+Rossz release: a `/readyz` 500 miatt az új pod nem kap forgalmat, a régi fut tovább.
+
+```bash
+make bad-release
+make app-status     # 1-3 perc múlva sync=Synced, health=Progressing/Degraded
+make pods           # új pod 0/1, régi 1/1 Running
+make env-check      # BAD_VERSION: 1
+make rollout        # timeout, exit 1 <- ez a várt eredmény
+make rollback
+make rollout        # successfully rolled out
+```
+
+Chaos: 5xx a `/servers*` végpontokon, readiness közben zöld, ezért a burn-rate alert tud
+tüzelni. A visszaállítás előtt várd meg a ~6-8 percet.
+
+```bash
+make chaos
+make pf-prom        # külön terminál
+make alerts         # 6-8 perc múlva MCApiErrorBudgetBurnFast firing
+make rollback
+```
+
+Mentés és helyreállítás:
+
+```bash
+make backup
+make restore        # kiírja a restored ... sort és a time által mért RTO-t
+```
 
 ## GitOps
 
