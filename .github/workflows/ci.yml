@@ -42,18 +42,10 @@ jobs:
           echo "TAG=sha-$(git rev-parse --short=12 HEAD)" >> "$GITHUB_ENV"
 
       - name: Build image
+        id: build
         run: docker build -f app/Dockerfile -t "$IMAGE:$TAG" .
 
-      - name: Trivy image scan (fails on HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@v0.36.0 # ELLENŐRIZD: a tag v-prefixes; 0.28.0 nem létezik
-        with:
-          image-ref: ${{ env.IMAGE }}:${{ env.TAG }}
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-          format: table
-          output: trivy-report.txt
-
+      # Before the scan, so the SBOM artifact exists even when Trivy fails.
       - name: Syft SBOM (SPDX JSON)
         uses: anchore/sbom-action@v0
         with:
@@ -61,6 +53,19 @@ jobs:
           format: spdx-json
           output-file: sbom.spdx.json
           upload-artifact: false
+
+      # Pinned Trivy image + explicit --image-src docker: scans the just-built local
+      # image, no registry auth and no action-version drift.
+      - name: Trivy image scan (fails on HIGH/CRITICAL)
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD:/work" \
+            -v trivy-cache:/root/.cache/trivy \
+            aquasec/trivy:0.70.0 image --image-src docker --no-progress \
+              --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+              --format table --output /work/trivy-report.txt \
+              "$IMAGE:$TAG"
 
       - name: Upload security artifacts
         if: always()
