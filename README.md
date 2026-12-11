@@ -79,20 +79,28 @@ tartományt is). A ping a validált IP-re megy, nem a hostnévre. Ping timeout 3
 
 ## Előfeltételek
 
-- Docker (működő daemon)
-- k3d, kubectl, Helm 3, Terraform >= 1.6
-- make, Python 3.12 (csak a tesztekhez)
-- GitHub repó (a CI és az Argo CD miatt), a GHCR csomag olvasható a klaszterből
-- Az `infra/variables.tf` `git_repo_url` értéke a saját repó legyen (`CHANGE_ME` helyett),
-  és a `Makefile` / `deploy/` image neve is a saját GHCR útvonal.
-- A repó már fent van a GitHubon, **mielőtt** a `make up` lefut (Argo CD onnan húz).
-- Tesztekhez egyszer: `make deps` (létrehozza a `.venv`-et a szükséges csomagokkal).
+- Docker (működő daemon) – ez az egyetlen dolog, amit a bootstrap nem tud telepíteni
+- git, make, python3 (a tesztekhez és a Terraform zip kicsomagolásához)
+- GitHub repó `origin` remote-mal, már pusholva (Argo CD onnan húz)
+- a repó **public**, vagy privát esetén `GIT_TOKEN` (fine-grained PAT, `Contents: read-only`)
+  a `make up`-hoz
+- GHCR csomag olvasható a klaszterből, vagy a `make up` importálja a helyi image-et
+
+A többi CLI-t (`k3d`, `kubectl`, `terraform`) a `make bootstrap` letölti a `.tools/bin`-be:
+pinelt verziók, sha256 ellenőrzés, root nélkül, idempotensen. A `Makefile` a `.tools/bin`-t
+a PATH elejére teszi, tehát a `make` célok és a kézi `kubectl` is ezt használja (a saját
+shellben: `export PATH="$PWD/.tools/bin:$PATH"`). Helm CLI nem kell, a chartokat a Terraform
+helm provider telepíti.
+
+Kézi átírás nincs: a `make up` az `origin` remote-ból származtatja az image nevet (kisbetűs
+GHCR útvonal) és az Argo CD repo URL-t. Ellenőrzés: `make urls`. Felülírás kellős esetben:
+`IMAGE=... GIT_URL=... make up`.
 
 ## Indítás 5 lépésben
 
-1. `make up` – létrehozza a k3d klasztert, felépíti és importálja az image-et, lefuttatja a
-   Terraformot (namespace-ek, Argo CD, kube-prometheus-stack, Argo Application), majd megvárja
-   a rolloutot.
+1. `make up` – bootstrap (k3d/kubectl/terraform a `.tools/bin`-be), k3d klaszter, image
+   build + import, Terraform (namespace-ek, Argo CD, kube-prometheus-stack, Argo Application),
+   majd rollout várakozás. A függőségeket az első futás szedi le.
 2. `make argocd-password` – kiírja az Argo CD admin jelszót.
 3. `make port-forward` – Argo CD UI a http://localhost:8080 címen.
 4. `kubectl -n mc-monitor port-forward svc/mc-monitor 8000:80` – API lokálisan.
@@ -100,12 +108,34 @@ tartományt is). A ping a validált IP-re megy, nem a hostnévre. Ping timeout 3
 
 Leállítás: `make down`.
 
+### Privát repó
+
+Az Argo CD-nek klónozni kell a repót. Két út:
+
+1. Repó public: GitHub -> Settings -> General -> Change visibility -> Public, majd
+   `make sync`.
+2. Privát marad: adj meg egy fine-grained PAT-et (`Contents: read-only`, csak erre a repóra):
+
+```bash
+read -rsp 'GitHub token: ' GIT_TOKEN; echo
+make up GIT_TOKEN="$GIT_TOKEN"
+```
+
+A tokenből a Terraform Argo CD repository secretet készít (`repo-mc-monitor`), a klaszterbe
+kézzel nem kell nyúlni. A token a lokális `infra/terraform.tfstate`-be kerül (gitignore-olt).
+
+Ha a sync elakad, `make app-status` kiírja az Argo feltétel üzenetét; `authentication required`
+= hiányzó repo hitelesítés.
+
 Tesztek: `make deps` egyszer, utána `make test` (33 teszt, mcstatus mockolva), lint: `make lint`.
 
 ## Fontosabb make célok
 
 | Cél | Mit csinál |
 |---|---|
+| `make bootstrap` | pinelt k3d/kubectl/terraform a `.tools/bin`-be + `.venv` (első futás) |
+| `make urls` | kiírja az `origin`-ból származtatott git URL-t, image nevet, taget |
+| `make app-status` | Argo Application sync/health állapot + feltétel üzenetek |
 | `make up` / `make down` | klaszter + image + Terraform + Argo CD ki-/bekapcsolás |
 | `make test` / `make lint` | pytest / ruff |
 | `make bad-release` | `BAD_VERSION=1` commit -> readiness 500, rollout beragad |
@@ -118,12 +148,20 @@ Tesztek: `make deps` egyszer, utána `make test` (33 teszt, mcstatus mockolva), 
 
 Az Argo CD Application a repó `deploy/` útvonalát figyeli (`automated` sync, `selfHeal`,
 `prune`). A klaszterbe kézzel nem nyúlunk: minden változás commit. A CI utolsó lépése a
-`deploy/kustomization.yaml` `newTag` frissítése `sha-<commit>` értékre, ez indítja a syncet;
-a commit üzenete `[skip ci]`-t tartalmaz, így a CI nem indít végtelen commit-ciklust.
+`deploy/kustomization.yaml` `newName`/`newTag` frissítése (`ghcr.io/<repo>`, `sha-<commit>`
+értékre), ez indítja a syncet; a commit üzenete `[skip ci]`-t tartalmaz, így a CI nem indít
+végtelen commit-ciklust.
 
 A `make bad-release`, `make chaos` és `make rollback` szintén csak commitol és pushol
-(`[skip ci]`-vel), a klasztert nem piszkálja. A `make up` a helyi image tagjére állítja a
-`newTag`-et a munkakönyvtárban; ezt a CI felülírja a következő pushnál.
+(`[skip ci]`-vel), a klasztert nem piszkálja.
+
+A `make up` a helyi image tagjére állítja a `deploy/kustomization.yaml` `newName`/`newTag`
+értékét, és ha változott, commitolja és pusholja
+(`chore(deploy): local image ... [skip ci]`), mert az Argo CD a GitHubról olvas, nem a
+munkakönyvtárból. A tag tartalom-alapú (`sha-<app fájlok hash>`), ezért a `make up`
+ismétlése nem gyárt új commitot. A CI később `sha-<commit>` tagre írja át, ezért a GHCR
+csomagnak publiknak kell lennie (vagy imagePullSecret kell a klaszterben). Ha a CI közben
+commitolt, a következő `make up` előtt `git pull --rebase`.
 
 ## SLO-k
 

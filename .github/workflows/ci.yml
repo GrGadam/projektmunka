@@ -88,7 +88,9 @@ jobs:
       - name: Update image tag in manifest
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          sed -i -E "s|newTag: .*|newTag: ${TAG}|" deploy/kustomization.yaml
+          sed -i -E \
+            "s|^([[:space:]]*newName:) .*|\1 ${IMAGE}|; s|^([[:space:]]*newTag:) .*|\1 ${TAG}|" \
+            deploy/kustomization.yaml
           if git diff --quiet -- deploy/kustomization.yaml; then
             echo "image tag unchanged"
             exit 0

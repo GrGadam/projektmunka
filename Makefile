@@ -1,30 +1,77 @@
 SHELL := /bin/bash
+TOOLS := $(CURDIR)/.tools/bin
+export PATH := $(TOOLS):$(PATH)
+
 CLUSTER ?= mc-monitor
 NS ?= mc-monitor
-IMAGE ?= ghcr.io/change-me/mc-monitor
-TAG ?= sha-$(shell git rev-parse --short=12 HEAD 2>/dev/null || echo dev)
+# Derived from the git origin, so a fresh clone needs no manual editing.
+GIT_URL ?= $(shell git remote get-url origin 2>/dev/null)
+REPO_HTTPS := $(shell printf '%s' '$(GIT_URL)' | sed -E 's#^git@([^:]+):#https://\1/#')
+REPO ?= $(shell printf '%s' '$(REPO_HTTPS)' | sed -E 's#^https?://[^/]+/##; s#\.git$$##; s#/$$##')
+IMAGE ?= ghcr.io/$(shell printf '%s' '$(REPO)' | tr '[:upper:]' '[:lower:]')
+# Content based, so re-running `make up` with unchanged app code is a no-op (no commit churn).
+TAG ?= sha-$(shell cat app/*.py app/requirements.txt app/Dockerfile | git hash-object --stdin | cut -c1-12)
 PY := $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
+GIT_TOKEN ?=
+SYNC_WAIT ?= 300
 
-.PHONY: up down deps test lint image cluster terraform sync port-forward argocd-password \
-        bad-release rollback chaos backup restore restore-apply
+.PHONY: bootstrap up down deps test lint image cluster terraform sync port-forward \
+        argocd-password bad-release rollback chaos backup restore restore-apply urls app-status
+
+# First run on any machine: pinned k3d/kubectl/terraform into .tools/bin + test deps.
+bootstrap:
+	./scripts/bootstrap.sh
+	$(MAKE) deps
 
 # One command: k3d cluster, local image, Terraform (Argo CD + monitoring), sync wait.
-up: cluster image terraform sync
+up: bootstrap cluster image terraform sync
 	@echo "Ready. Argo CD UI: make port-forward  |  admin password: make argocd-password"
 
+urls:
+	@echo "origin   = $(GIT_URL)"
+	@echo "git url  = $(REPO_HTTPS)"
+	@echo "image    = $(IMAGE)"
+	@echo "tag      = $(TAG)"
+
 cluster:
-	k3d cluster create $(CLUSTER) --agents 1 --wait
+	@k3d cluster list --no-headers 2>/dev/null | awk '{print $$1}' | grep -qx '$(CLUSTER)' \
+		|| k3d cluster create $(CLUSTER) --agents 1 --wait
 
 image:
+	@test -n "$(REPO)" || { echo "No git origin. Run: git remote add origin git@github.com:<user>/<repo>.git"; exit 1; }
 	docker build -f app/Dockerfile -t $(IMAGE):$(TAG) .
 	k3d image import -c $(CLUSTER) $(IMAGE):$(TAG)
-	sed -i -E 's|newTag: .*|newTag: $(TAG)|' deploy/kustomization.yaml
+	sed -i -E 's|^([[:space:]]*newName:) .*|\1 $(IMAGE)|; s|^([[:space:]]*newTag:) .*|\1 $(TAG)|' deploy/kustomization.yaml
+	@if ! git diff --quiet -- deploy/kustomization.yaml; then \
+		echo "pushing image tag $(TAG) so Argo CD can see it"; \
+		git commit -m "chore(deploy): local image $(TAG) [skip ci]" -- deploy/kustomization.yaml && git push; \
+	fi
 
 terraform:
-	cd infra && terraform init -input=false && terraform apply -auto-approve -input=false
+	cd infra && terraform init -input=false && \
+		TF_VAR_git_token='$(GIT_TOKEN)' \
+		terraform apply -auto-approve -input=false $(if $(REPO_HTTPS),-var='git_repo_url=$(REPO_HTTPS)',)
+
+app-status:
+	@kubectl -n argocd get application mc-monitor \
+		-o jsonpath='sync={.status.sync.status} health={.status.health.status}{"\n"}'
+	@kubectl -n argocd get application mc-monitor \
+		-o jsonpath='{range .status.conditions[*]}{.type}: {.message}{"\n"}{end}'
 
 sync:
 	kubectl -n argocd rollout status deploy/argocd-server --timeout=600s
+	@tries=$$(( $(SYNC_WAIT) / 5 )); \
+	for i in $$(seq 1 $$tries); do \
+		if kubectl -n $(NS) get deploy mc-monitor >/dev/null 2>&1; then exit 0; fi; \
+		if [ "$$i" -eq "$$tries" ]; then \
+			echo "ERROR: Argo CD did not create deploy/mc-monitor within $(SYNC_WAIT)s."; \
+			$(MAKE) -s app-status || true; \
+			echo "Private repo? Re-run: make up GIT_TOKEN=<github PAT with contents:read>"; \
+			echo "or make the GitHub repo public; a failing sync says 'authentication required'."; \
+			exit 1; \
+		fi; \
+		sleep 5; \
+	done
 	kubectl -n $(NS) rollout status deploy/mc-monitor --timeout=300s
 
 down:

@@ -1,6 +1,8 @@
 .git
 .github
 .venv
+.tools
+scripts
 __pycache__
 *.pyc
 .pytest_cache

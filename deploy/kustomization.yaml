@@ -11,4 +11,5 @@ resources:
   - grafana-dashboard.yaml
 images:
   - name: ghcr.io/change-me/mc-monitor
-    newTag: sha-000000000000
+    newName: ghcr.io/grgadam/projektmunka
+    newTag: sha-462582a7372b

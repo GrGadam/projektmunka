@@ -50,6 +50,28 @@ resource "helm_release" "kube_prometheus_stack" {
   depends_on = [kubernetes_namespace.this]
 }
 
+# Only needed for a private repository: Argo CD repository credential.
+resource "kubernetes_secret_v1" "argocd_repo" {
+  count = var.git_token == "" ? 0 : 1
+
+  metadata {
+    name      = "repo-mc-monitor"
+    namespace = kubernetes_namespace.this["argocd"].metadata[0].name
+    labels = {
+      "argocd.argoproj.io/secret-type" = "repository"
+    }
+  }
+
+  data = {
+    type     = "git"
+    url      = var.git_repo_url
+    username = var.git_username
+    password = var.git_token
+  }
+
+  depends_on = [helm_release.argocd]
+}
+
 # kubectl provider: the Application CRD only exists after the argo-cd Helm release,
 # which makes kubernetes_manifest fail at plan time.
 resource "kubectl_manifest" "argocd_application" {
@@ -60,7 +82,11 @@ resource "kubectl_manifest" "argocd_application" {
 
   wait_for_rollout = false
 
-  depends_on = [helm_release.argocd]
+  depends_on = [
+    helm_release.argocd,
+    helm_release.kube_prometheus_stack,
+    kubernetes_secret_v1.argocd_repo,
+  ]
 }
 
 output "argocd_port_forward" {

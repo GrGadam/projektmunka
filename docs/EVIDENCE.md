@@ -6,12 +6,19 @@ Minden szakaszban a pontos parancs és a várt kimenet szerepel. A tényleges ki
 ## 0. Setup egy paranccsal
 
 ```bash
+make bootstrap
 make up
 ```
 
-Várt: `k3d cluster create` után a klaszter létrejön, a `docker build` és a
-`k3d image import` lefut, a Terraform `Apply complete!` sort ír (namespace-ek, Argo CD,
-kube-prometheus-stack, Argo Application), majd
+Várt a bootstrapnél: `bootstrap: linux/amd64 -> .../.tools/bin`, majd
+`k3d version v5.9.0`, `Client Version: v1.37.4`, `Terraform v1.17.3`. Ha a Docker nem
+használható, a szkript `MISSING docker` vagy `docker daemon not reachable` sorral, nem 0
+exit kóddal áll le.
+
+Várt a `make up`-nál: `k3d cluster create` után a klaszter létrejön, a `docker build` és a
+`k3d image import` lefut, majd a `pushing image tag sha-... so Argo CD can see it` sor és egy
+`chore(deploy): local image ... [skip ci]` commit, a Terraform `Apply complete!` sort ír
+(namespace-ek, Argo CD, kube-prometheus-stack, Argo Application), végül
 `deployment "argocd-server" successfully rolled out` és
 `deployment "mc-monitor" successfully rolled out`. A végén `Ready.` sor.
 
@@ -20,7 +27,9 @@ kubectl -n mc-monitor get pods
 kubectl -n argocd get application mc-monitor
 ```
 
-Várt: `mc-monitor-... 1/1 Running`; az Application `Synced` / `Healthy`.
+Várt: `mc-monitor-... 1/1 Running`; az Application `Synced` / `Healthy`
+(`make app-status`). Privát repó esetén a sync `authentication required` hibával áll, amíg
+nincs `GIT_TOKEN` vagy a repó nem public; a `make up` ekkor érthető hibaüzenettel áll le.
 
 Tényleges:
 ```

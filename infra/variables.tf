@@ -13,13 +13,26 @@ variable "kubeconfig" {
 variable "git_repo_url" {
   description = "Public GitHub repository that Argo CD watches."
   type        = string
-  default     = "https://github.com/change-me/mc-monitor.git" # ELLENŐRIZD: saját repó
+  default     = "https://github.com/GrGadam/projektmunka"
 }
 
 variable "git_target_revision" {
   description = "Branch Argo CD tracks."
   type        = string
   default     = "main"
+}
+
+variable "git_token" {
+  description = "GitHub token (contents:read) for a private repo. Empty = public repo, no secret."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "git_username" {
+  description = "Username used with git_token."
+  type        = string
+  default     = "git"
 }
 
 variable "argocd_chart_version" {

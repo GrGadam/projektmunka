@@ -1,11 +1,37 @@
+# Python
 __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
 .ruff_cache/
-infra/.terraform/
-infra/*.tfstate
-infra/*.tfstate.*
-infra/.terraform.lock.hcl
+
+# Installed by `make bootstrap` (207 MB of binaries)
+.tools/
+
+# Terraform: state can contain secrets, never commit it.
+# infra/.terraform.lock.hcl IS committed on purpose (reproducible providers).
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+
+# Local SQLite data (the app uses /data in the cluster)
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
+
+# Secrets and local environment
+.env
+.env.*
+*.pem
+*.key
+kubeconfig*
+
+# Local scan output (CI uploads these as artifacts instead)
+/trivy-report.txt
+/sbom.spdx.json
+
+# OS / editor noise
+.DS_Store
+*.log
