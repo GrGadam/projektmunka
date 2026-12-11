@@ -1,0 +1,67 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mc-monitor-backup
+spec:
+  schedule: "0 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              image: ghcr.io/change-me/mc-monitor:sha-000000000000
+              command: ["python", "-c"]
+              args:
+                - |
+                  import os, sqlite3, time
+                  stamp = time.strftime("%Y%m%dT%H", time.gmtime())
+                  target = f"/backup/monitor-{stamp}.db"
+                  src = sqlite3.connect("/data/monitor.db")
+                  dst = sqlite3.connect(target + ".tmp")
+                  src.backup(dst)
+                  dst.close()
+                  src.close()
+                  os.replace(target + ".tmp", target)
+                  cutoff = time.time() - 7 * 24 * 3600
+                  for name in os.listdir("/backup"):
+                      path = os.path.join("/backup", name)
+                      if name.startswith("monitor-") and os.path.getmtime(path) < cutoff:
+                          os.remove(path)
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+                  readOnly: true
+                - name: backup
+                  mountPath: /backup
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: mc-monitor-data
+            - name: backup
+              persistentVolumeClaim:
+                claimName: mc-monitor-backup
