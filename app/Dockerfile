@@ -7,7 +7,11 @@ FROM python:3.12-slim
 ENV PATH="/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
-RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app \
+# Debian point releases carry the fixed libc/openssl/zlib/zstd packages.
+RUN apt-get update \
+    && apt-get -y upgrade \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app \
     && mkdir -p /data && chown 10001:10001 /data
 COPY --from=builder /venv /venv
 WORKDIR /srv
