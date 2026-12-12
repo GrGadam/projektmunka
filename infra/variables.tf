@@ -38,11 +38,11 @@ variable "git_username" {
 variable "argocd_chart_version" {
   description = "argo-cd Helm chart version."
   type        = string
-  default     = "7.7.11" # ELLENŐRIZD: helm search repo argo-cd --versions
+  default     = "7.7.11"
 }
 
 variable "kube_prometheus_chart_version" {
   description = "kube-prometheus-stack Helm chart version."
   type        = string
-  default     = "65.5.1" # ELLENŐRIZD: helm search repo kube-prometheus-stack --versions
+  default     = "65.5.1"
 }

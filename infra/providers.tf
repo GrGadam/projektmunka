@@ -7,7 +7,7 @@ terraform {
     }
     helm = {
       source  = "hashicorp/helm"
-      version = "~> 2.17" # ELLENŐRIZD: helm provider 3.x új provider blokk szintaxist használ
+      version = "~> 2.17"
     }
     kubectl = {
       source  = "alekc/kubectl"

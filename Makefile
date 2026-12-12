@@ -146,7 +146,7 @@ chaos:
 	sed -i.bak -e '/name: CHAOS_5XX/ {' -e 'n' -e 's/value: "0"/value: "1"/' -e '}' deploy/deployment.yaml && rm -f deploy/deployment.yaml.bak
 	git commit -m "chore: inject 5xx for SLO alert demo [skip ci]" -- deploy/deployment.yaml
 	git push
-	@echo "MCApiErrorBudgetBurnFast fires after ~6-8 min. Revert with: make rollback"
+	@echo "MCApiErrorBudgetBurnFast fires after ~8-10 min of sustained 5xx traffic. Revert with: make rollback"
 
 backup:
 	kubectl -n $(NS) create job --from=cronjob/mc-monitor-backup backup-manual-$$(date +%s)

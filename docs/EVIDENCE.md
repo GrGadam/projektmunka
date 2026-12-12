@@ -1,7 +1,6 @@
 # Bizonyítékok
 
-A parancsok és a tényleges kimenetek. Ahol a futás még nem történt meg (interaktív demók),
-ott `TODO: ide másold` áll, a várt kimenet mellett.
+A parancsok és a tényleges kimenetek (2026-12-12).
 
 ## 0. Setup egy paranccsal
 
@@ -53,16 +52,16 @@ Kimenet: `503`, majd `200`; a logban két egysoros warning, traceback nélkül
 
 ## 2. CI
 
-Run: https://github.com/GrGadam/projektmunka/actions/runs/48887080045
+Run: https://github.com/GrGadam/projektmunka/actions/runs/49012892309
 
 Kimenet: `conclusion=success`, minden lépés zöld (lint, test, build, Syft SBOM, Trivy,
 artifact feltöltés, GHCR login/push, manifest tag commit). A Trivy `exit-code 1` mellett fut,
 tehát 0 HIGH/CRITICAL. Az artifact neve `security-reports` (`trivy-report.txt`,
-`sbom.spdx.json`).
+`sbom.spdx.json`). A run után a bump commit `fca56e3` (`sha-a9bfb8acf844`).
 
 ```bash
-gh run view 48887080045
-gh run download 48887080045 -n security-reports
+gh run view 49012892309
+gh run download 49012892309 -n security-reports
 ```
 
 ## 3. Security
@@ -109,10 +108,31 @@ make env-check      # BAD_VERSION: 0
 Várt: a rossz pod nem lesz Ready (readiness 500), ezért nem kap forgalmat; a régi pod
 kiszolgál (`maxUnavailable: 0`). A rollback után a rollout lezárul.
 
-Kimenet:
+Tényleges kimenet:
+
 ```
-TODO: ide másold
+[main 9489a32] chore: enable BAD_VERSION for bad release demo [skip ci]
+    fca56e3..9489a32  main -> main
+
+sync=Synced health=Progressing
+mc-monitor-644586bd9f-9m8vk   0/1   Running   0   2s     (BAD_VERSION=1, nem Ready)
+mc-monitor-7c7f4fdf86-dcbj7   1/1   Running   0   6m3s   (régi, kiszolgál)
+BAD_VERSION: 1
+
+Waiting for deployment "mc-monitor" rollout to finish: 1 old replicas are pending termination...
+error: timed out waiting for the condition
+make: *** [Makefile:70: rollout] Error 1                  (exit=2)
+
+curl a Service-en: readyz=200, /servers/1/status=200      (a régi pod szolgál ki)
+
+[main b40e942] revert: restore manifest before demo [skip ci]
+sync=Synced health=Healthy
+BAD_VERSION: 0
+deployment "mc-monitor" successfully rolled out           (exit=0)
 ```
+
+Az Argo 1-4 perc alatt syncel (poll), ezért a `make pods` / `make env-check` csak a sync
+után mutatja a rossz állapotot; a korábbi, 1 perces demó ezért nem bizonyított semmit.
 
 ## 5. GitOps
 
@@ -123,22 +143,30 @@ kubectl -n mc-monitor get deploy mc-monitor -o jsonpath='{.spec.template.spec.co
 kubectl -n mc-monitor get pods
 ```
 
-Kimenet: `sync=Synced health=Healthy`; revision a legutóbbi CI bump commit; image
-`ghcr.io/grgadam/projektmunka:sha-<commit>` (a futás idején `sha-bd6c750fd1b9`); pod
-`1/1 Running`.
+Kimenet: `sync=Synced health=Healthy`; revision a legutóbbi sync commit (a mérés idején
+`7d3bb22`); image `ghcr.io/grgadam/projektmunka:sha-a9bfb8acf844`; pod `1/1 Running`.
 
-SelfHeal (opcionális):
+SelfHeal (kézi drift visszaállítása):
 
 ```bash
-kubectl -n mc-monitor annotate deploy mc-monitor demo=drift --overwrite
-sleep 180
-kubectl -n mc-monitor get deploy mc-monitor -o jsonpath='{.metadata.annotations.demo}'   # üres
+kubectl -n mc-monitor scale deploy mc-monitor --replicas=2
+kubectl -n argocd get app mc-monitor -o jsonpath='{.status.sync.status}'    # OutOfSync
+sleep 15
+kubectl -n mc-monitor get deploy mc-monitor -o jsonpath='{.spec.replicas}'  # 1
 ```
 
-Kimenet:
+Tényleges kimenet:
+
 ```
-TODO: ide másold
+deployment.apps/mc-monitor scaled
+azonnali replicas: 2
+[1] replicas=2 sync=OutOfSync
+[2] replicas=1 sync=Synced
+végül: 1 replicas, 1 ready   /   sync=Synced health=Healthy
 ```
+
+Megjegyzés: a kézi `kubectl annotate` nem számít driftnek az Argo diffjében (extra
+annotációt figyelmen kívül hagy), ezért a `scale` a helyes bizonyíték.
 
 ## 6. IaC idempotencia
 
@@ -168,19 +196,34 @@ mc_ping_latency_seconds{server="play.cubecraft.net:25565"} 0.0251
 Grafana: `kubectl -n mc-monitor get configmap mc-monitor-dashboard -o jsonpath='{.metadata.labels}'`
 -> `{"grafana_dashboard":"1"}`, a dashboard a `Minecraft Server Monitor` néven jelenik meg.
 
-Alert tüzelés (`make chaos` után ~6-8 perc):
+Alert tüzelés (`make chaos`, majd folyamatos terhelés ~10 percig):
 
 ```bash
 make chaos
 make pf-prom     # külön terminál
-make alerts      # MCApiErrorBudgetBurnFast ... firing
+# terhelés: curl -s -o /dev/null localhost:8000/servers/1/status   (0,4 s szünettel)
+make alerts
 make rollback
 ```
 
-Kimenet:
+Tényleges kimenet:
+
 ```
-TODO: ide másold
+[main 31f8d71] chore: inject 5xx for SLO alert demo [skip ci]
+első kérés a Service-en: 500
+10 perc folyamatos terhelés után:
+  slo:http_error_ratio:5m = 0.89171974522293
+  slo:http_error_ratio:1h = 0.5741710625211516
+  MCApiErrorBudgetBurnFast health=ok
+  MCApiErrorBudgetBurnFast firing   (activeAt 2026-12-12T19:31:03Z)
+
+[main 7d3bb22] revert: restore manifest before demo [skip ci]
+CHAOS_5XX: 0   /   sync=Synced health=Healthy
 ```
+
+Megjegyzés: rövidebb (pl. 8 perces) terhelés nem elég, ha a rollout alatt a régi pod is
+kiszolgál, mert az 1 órás hibaarány a 7,2%-os küszöb alatt marad. A fenti mérés 10 perc
+teljes 5xx mellett készült.
 
 ## 8. Backup és restore
 
@@ -196,5 +239,5 @@ Kimenet: a backup Job `Completed`; `/backup/monitor-20261211T22.db` és
 
 ## 9. AI-audit
 
-Az `AI_AUDIT.md` sorai fájlokra és az itteni futási eredményekre hivatkoznak. A két `TODO`
-(4. és 7. szakasz) kitöltése után minden hivatkozás valós kimenetre mutat.
+Az `AI_AUDIT.md` sorai fájlokra és az itteni tényleges futási eredményekre hivatkoznak.
+Nincs kitöltetlen helyőrző a projektben.

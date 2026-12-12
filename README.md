@@ -179,12 +179,14 @@ make rollout        # successfully rolled out
 ```
 
 Chaos: 5xx a `/servers*` végpontokon, readiness közben zöld, ezért a burn-rate alert tud
-tüzelni. A visszaállítás előtt várd meg a ~6-8 percet.
+tüzelni. Folyamatos terhelés kell hozzá (pl. `curl` ciklusban), és a visszaállítás előtt
+várd meg a ~8-10 percet.
 
 ```bash
 make chaos
 make pf-prom        # külön terminál
-make alerts         # 6-8 perc múlva MCApiErrorBudgetBurnFast firing
+# külön terminál: while true; do curl -s -o /dev/null localhost:8000/servers/1/status; sleep 0.4; done
+make alerts         # MCApiErrorBudgetBurnFast firing
 make rollback
 ```
 
@@ -238,7 +240,7 @@ kb. 50 perc alatt használja el az 1 órás budgetet.
 | `kubectl` `connection refused`, `0.0.0.0:<port>` | k3d újraindítás után elavult kubeconfig: `make kubeconfig` |
 | `ImagePullBackOff` | a `deploy/` tag image-e nincs a GHCR-ben: várd meg a CI-t, vagy tedd publikussá a package-et |
 | Argo `authentication required` | privát repó: `make up GIT_TOKEN=...`, vagy tedd publická a repót |
-| `terraform` `chart version not found` | a `# ELLENŐRIZD` verziók a `infra/variables.tf`-ban; `helm search repo ... --versions` |
+| `terraform` `chart version not found` | a `infra/variables.tf` chart verziói; a jelenlegi értékekkel a `terraform apply` lefutott |
 | `make bootstrap`: `MISSING docker` | a Docker nem telepíthető bootstrapből; indítsd el a daemont |
 | `make test`: `No module named pytest` | `make deps` |
 | `make bad-release` push rejected | nincs írásjog/upstream; `git pull --rebase`, majd újra |
