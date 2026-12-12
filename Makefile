@@ -89,10 +89,11 @@ alerts:
 
 sync:
 	kubectl -n argocd rollout status deploy/argocd-server --timeout=600s
-	@tries=$$(( $(SYNC_WAIT) / 5 )); \
-	for i in $$(seq 1 $$tries); do \
+	@tries=$$(( $(SYNC_WAIT) / 5 )); i=0; \
+	while [ $$i -lt $$tries ]; do \
+		i=$$((i + 1)); \
 		if kubectl -n $(NS) get deploy mc-monitor >/dev/null 2>&1; then exit 0; fi; \
-		if [ "$$i" -eq "$$tries" ]; then \
+		if [ $$i -eq $$tries ]; then \
 			echo "ERROR: Argo CD did not create deploy/mc-monitor within $(SYNC_WAIT)s."; \
 			$(MAKE) -s app-status || true; \
 			echo "Private repo? Re-run: make up GIT_TOKEN=<github PAT with contents:read>"; \
@@ -129,7 +130,7 @@ argocd-password:
 # Bad release: BAD_VERSION=1 -> /readyz 500 -> new pod never Ready, old pod keeps serving.
 # [skip ci] keeps the CI from adding commits on top, so `git revert HEAD` reverts exactly this one.
 bad-release:
-	sed -i '/name: BAD_VERSION/{n;s/value: "0"/value: "1"/}' deploy/deployment.yaml
+	sed -i.bak -e '/name: BAD_VERSION/ {' -e 'n' -e 's/value: "0"/value: "1"/' -e '}' deploy/deployment.yaml && rm -f deploy/deployment.yaml.bak
 	git commit -m "chore: enable BAD_VERSION for bad release demo [skip ci]" -- deploy/deployment.yaml
 	git push
 	@echo "Rollout stuck, old pod still serving. Revert with: make rollback"
@@ -142,7 +143,7 @@ rollback:
 
 # Chaos: 500s on /servers* with readiness green, so the SLO burn-rate alert can fire.
 chaos:
-	sed -i '/name: CHAOS_5XX/{n;s/value: "0"/value: "1"/}' deploy/deployment.yaml
+	sed -i.bak -e '/name: CHAOS_5XX/ {' -e 'n' -e 's/value: "0"/value: "1"/' -e '}' deploy/deployment.yaml && rm -f deploy/deployment.yaml.bak
 	git commit -m "chore: inject 5xx for SLO alert demo [skip ci]" -- deploy/deployment.yaml
 	git push
 	@echo "MCApiErrorBudgetBurnFast fires after ~6-8 min. Revert with: make rollback"

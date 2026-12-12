@@ -85,4 +85,7 @@ fi
 if [ "$status" -ne 0 ]; then
   echo "make up will not work until docker is usable" >&2
 fi
+if ! make --version 2>/dev/null | head -1 | grep -q 'GNU Make'; then
+  echo "NOTE: the Makefile needs GNU make. macOS: brew install make, then run 'gmake'." >&2
+fi
 exit "$status"
