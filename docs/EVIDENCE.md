@@ -17,7 +17,7 @@ Kimenet (`make up` vége): `Apply complete! Resources: 6 added`, majd
 `deployment "mc-monitor" successfully rolled out` és `Ready.`
 Kimenet (`make app-status`): `sync=Synced health=Healthy`
 
-A `make up` a repóba nem ír: az Argo CD a `deploy/kustomization.yaml`-ban lévő (CI által a
+A `make up` a repóba nem ír: az Argo CD a `deploy/base/kustomization.yaml`-ban lévő (CI által a
 GHCR-be töltött) image taget deployolja, ezért írásjog nélküli tiszta gépen is lefut.
 
 ## 1. Tesztek és lint
@@ -169,6 +169,33 @@ végül: 1 replicas, 1 ready   /   sync=Synced health=Healthy
 Megjegyzés: a kézi `kubectl annotate` nem számít driftnek az Argo diffjében (extra
 annotációt figyelmen kívül hagy), ezért a `scale` a helyes bizonyíték.
 
+Környezetek (dev/prod), ugyanaz a base, két Application:
+
+```bash
+kubectl -n argocd get applications -o custom-columns=NAME:.metadata.name,PATH:.spec.source.path,SYNC:.status.sync.status,HEALTH:.status.health.status
+kubectl -n mc-monitor-dev get deploy mc-monitor -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.value} {end}{"\n"}'
+kubectl -n mc-monitor-dev get cronjob mc-monitor-backup -o jsonpath='{.spec.suspend}{"\n"}'
+kubectl -n mc-monitor-dev get servicemonitor,prometheusrule
+```
+
+Tényleges kimenet:
+
+```
+NAME             PATH                   SYNC     HEALTH
+mc-monitor       deploy/overlays/prod   Synced   Healthy
+mc-monitor-dev   deploy/overlays/dev    Synced   Healthy
+
+prod env: DB_PATH=/data/monitor.db BAD_VERSION=0 CHAOS_5XX=0 LOG_LEVEL=INFO
+dev env:  CHECK_INTERVAL=60 LOG_LEVEL=DEBUG DB_PATH=/data/monitor.db BAD_VERSION=0 CHAOS_5XX=0
+dev resources: {"limits":{"cpu":"200m","memory":"128Mi"},"requests":{"cpu":"20m","memory":"32Mi"}}
+dev backup suspend: true
+dev monitoring: No resources found in mc-monitor-dev namespace.
+prod monitoring: servicemonitor/mc-monitor, prometheusrule/mc-monitor-slo
+```
+
+Mindkét környezet ugyanazt az image taget futtatja (a CI a base-ben bumpolja), ezért nincs
+külön image-karbantartás.
+
 ## 6. IaC idempotencia
 
 ```bash
@@ -198,7 +225,6 @@ Grafana: `kubectl -n mc-monitor get configmap mc-monitor-dashboard -o jsonpath='
 -> `{"grafana_dashboard":"1"}`, a dashboard a `Minecraft Server Monitor` néven jelenik meg.
 
 Alert tüzelés (`make chaos`, majd folyamatos terhelés ~10 percig):
-
 ```bash
 make chaos
 make pf-prom     # külön terminál
@@ -225,6 +251,28 @@ CHAOS_5XX: 0   /   sync=Synced health=Healthy
 Megjegyzés: rövidebb (pl. 8 perces) terhelés nem elég, ha a rollout alatt a régi pod is
 kiszolgál, mert az 1 órás hibaarány a 7,2%-os küszöb alatt marad. A fenti mérés 10 perc
 teljes 5xx mellett készült.
+
+Naplózás (stdout, `LOG_LEVEL`):
+
+```bash
+kubectl -n mc-monitor logs deploy/mc-monitor --tail=6
+kubectl -n mc-monitor-dev logs deploy/mc-monitor --tail=8
+```
+
+Tényleges kimenet (prod, `INFO`, 30 s ciklus):
+
+```
+2026-12-12 20:45:53,916 INFO api database ready: /data/monitor.db
+2026-12-12 20:45:53,916 INFO worker worker started: interval=30s timeout=3.0s
+```
+
+Dev (`DEBUG`, 60 s ciklus, a ciklus-összegzés is látszik):
+
+```
+2026-12-12 20:45:56,844 INFO api database ready: /data/monitor.db
+2026-12-12 20:45:56,844 INFO worker worker started: interval=60s timeout=3.0s
+2026-12-12 20:45:56,845 DEBUG worker cycle: 0 targets
+```
 
 ## 8. Backup és restore
 

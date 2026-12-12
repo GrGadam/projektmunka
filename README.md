@@ -5,8 +5,9 @@ Minecraft Java Edition szerverek állapotát figyelő szolgáltatás. A felhaszn
 SQLite-ba kerül, és HTTP API-n lekérdezhető: él-e a szerver, hányan vannak rajta, mennyi a
 késleltetés, milyen verziót futtat.
 
-További dokumentáció: `docs/FELADAT.md` (a kiírás és a pontozás),
-`AI_AUDIT.md` (döntések), `docs/EVIDENCE.md` (futási bizonyítékok).
+További dokumentáció: `docs/ARCHITECTURE.md` (komponensek, adatfolyam, döntések),
+`docs/FELADAT.md` (a kiírás és a pontozás), `AI_AUDIT.md` (döntések),
+`docs/EVIDENCE.md` (futási bizonyítékok).
 
 ## Architektúra
 
@@ -36,8 +37,9 @@ További dokumentáció: `docs/FELADAT.md` (a kiírás és a pontozás),
 
   kube-prometheus-stack: ServiceMonitor (/metrics) + PrometheusRule (burn-rate alert)
   Grafana dashboard: ConfigMap -> sidecar
-  Argo CD: git repo deploy/ -> klaszter (automated sync, selfHeal, prune)
-  Terraform: namespace-ek, Argo CD, kube-prometheus-stack, Argo Application
+  Argo CD: git repo deploy/overlays/{prod,dev} -> klaszter (automated, selfHeal, prune)
+  Kustomize: deploy/base + deploy/overlays/{dev,prod}; prod = base + monitoring
+  Terraform: namespace-ek, Argo CD, kube-prometheus-stack, két Argo Application
 ```
 
 Rendszerhatár: HTTP API a belépési pont, SQLite a PVC-n a perzisztens állapot, a worker az
@@ -80,6 +82,21 @@ tartományt is). A ping a validált IP-re megy, nem a hostnévre. Ping timeout 3
 `http_requests_total{status}`, `http_request_duration_seconds{path}`,
 `mc_check_cycles_total{result}`.
 
+### Naplózás
+
+A napló a konténer stdout/stderr-re megy, a Kubernetes gyűjti; külön log-stack nincs
+(egy szolgáltatásnál nem indokolt). Formátum:
+`2026-12-12 20:45:53,916 INFO api database ready: /data/monitor.db`.
+A szintet a `LOG_LEVEL` env adja (alap `INFO`, a dev overlay `DEBUG`).
+
+- Induláskor: `database ready: <path>` vagy `database unavailable at startup: ...`
+- Worker: `worker started: interval=30s timeout=3.0s`; hibás ping: `ping <host>:<port> failed: ...`
+- Ciklus-összegzés `DEBUG` szinten: `cycle: N targets` (csak a dev környezetben látszik)
+- Nem kerül naplóba jelszó, token vagy teljes kérés-body
+
+Olvasás: `make logs` (prod), `make logs NS=mc-monitor-dev` (dev), vagy
+`kubectl -n mc-monitor logs deploy/mc-monitor --tail=50`.
+
 ## Előfeltételek
 
 - Docker (működő daemon) – ezt a bootstrap nem tudja telepíteni
@@ -92,7 +109,7 @@ tartományt is). A ping a validált IP-re megy, nem a hostnévre. Ping timeout 3
 - GitHub repó `origin` remote-mal, már pusholva (Argo CD onnan húz)
 - a repó **public**, vagy privát esetén `GIT_TOKEN` (fine-grained PAT, `Contents: read-only`)
   a `make up`-hoz
-- a `deploy/kustomization.yaml`-ban lévő tag image-e elérhető a GHCR-ből (a CI tölti fel;
+- a `deploy/base/kustomization.yaml`-ban lévő tag image-e elérhető a GHCR-ből (a CI tölti fel;
   a package legyen public, vagy imagePullSecret kell a klaszterben)
 
 A többi CLI-t (`k3d`, `kubectl`, `terraform`) a `make bootstrap` letölti a `.tools/bin`-be:
@@ -151,6 +168,7 @@ hibautakat (DB kiesés 503 + readyz recovery, `BAD_VERSION` 500, `CHAOS_5XX` 500
 | `make urls` | kiírja az `origin`-ból származtatott git URL-t, image nevet, taget |
 | `make app-status` | Argo Application sync/health állapot + feltétel üzenetek |
 | `make pods` / `make rollout` / `make env-check` | podok, rollout állapot, `BAD_VERSION`/`CHAOS_5XX` értékek |
+| `make logs` | az app naplója (`--tail=50 -f`); dev: `NS=mc-monitor-dev` |
 | `make pf-api` / `make pf-prom` / `make pf-grafana` | port-forward az API-hoz, Prometheushoz, Grafanához |
 | `make alerts` | a Prometheus aktuális alertjei (a `pf-prom` mellett) |
 | `make up` / `make down` | klaszter + Terraform + Argo CD ki-/bekapcsolás (a repóban lévő image taggel) |
@@ -162,6 +180,35 @@ hibautakat (DB kiesés 503 + readyz recovery, `BAD_VERSION` 500, `CHAOS_5XX` 500
 | `make chaos` | `CHAOS_5XX=1` commit -> 5xx a `/servers*` végpontokon, readiness zöld |
 | `make backup` | kézi backup Job a CronJob sablonból |
 | `make restore` | adat törlése + visszaállítás a legfrissebb backupból, RTO mérés |
+
+A célok `NS=` és `APP=` változóval a dev környezetre is futtathatók:
+`make pods NS=mc-monitor-dev`, `make app-status APP=mc-monitor-dev`,
+`make logs NS=mc-monitor-dev`.
+
+## Környezetek (dev/prod)
+
+Két környezet, ugyanabból a Kustomize base-ből, két Argo CD Application-nel:
+
+| | prod | dev |
+|---|---|---|
+| Argo Application / namespace | `mc-monitor` / `mc-monitor` | `mc-monitor-dev` / `mc-monitor-dev` |
+| Argo path | `deploy/overlays/prod` | `deploy/overlays/dev` |
+| manifest | base + monitoring | base |
+| worker ciklus | 30 s | 60 s (`CHECK_INTERVAL=60`) |
+| log szint | `INFO` | `DEBUG` |
+| resource | 50m/64Mi – 500m/256Mi | 20m/32Mi – 200m/128Mi |
+| backup | óránkénti CronJob | felfüggesztve |
+| monitoring | ServiceMonitor + PrometheusRule + dashboard | nincs (a prod stack figyeli) |
+
+Mindkettő ugyanazt az image taget használja (a CI a `deploy/base/kustomization.yaml`-ban
+bumpolja), ezért a környezetek nem tudnak széttartani. A dev szándékosan eldobható: nincs
+backup, így a kísérletezés nem szennyezi a prod SLO-t.
+
+```bash
+make pods NS=mc-monitor-dev
+make logs NS=mc-monitor-dev
+make app-status APP=mc-monitor-dev
+```
 
 ## Demók (bizonyítékokhoz)
 
@@ -203,7 +250,7 @@ make restore        # kiírja a restored ... sort és a time által mért RTO-t
 
 Az Argo CD Application a repó `deploy/` útvonalát figyeli (`automated` sync, `selfHeal`,
 `prune`). A klaszterbe kézzel nem nyúlunk: minden változás commit. A CI utolsó lépése a
-`deploy/kustomization.yaml` `newName`/`newTag` frissítése (`ghcr.io/<repo>`, `sha-<commit>`
+`deploy/base/kustomization.yaml` `newName`/`newTag` frissítése (`ghcr.io/<repo>`, `sha-<commit>`
 értékre), ez indítja a syncet; a commit üzenete `[skip ci]`-t tartalmaz, így a CI nem indít
 végtelen commit-ciklust.
 
@@ -211,7 +258,7 @@ A `make bad-release`, `make chaos` és `make rollback` szintén csak commitol é
 (`[skip ci]`-vel), a klasztert nem piszkálja.
 
 A deployolt image tagje mindig a repóban van: a CI írja a `sha-<commit>` taget a
-`deploy/kustomization.yaml`-ba, az Argo CD pedig ezt deployolja a GHCR-ből. Ezért a `make up`
+`deploy/base/kustomization.yaml`-ba, az Argo CD pedig ezt deployolja a GHCR-ből. Ezért a `make up`
 tiszta gépen is működik írásjog nélkül; a `make image` csak lokális debug (build + k3d import),
 a deployolt taget nem változtatja. Ha a CI közben commitolt, a következő `make up` előtt
 `git pull --rebase`.

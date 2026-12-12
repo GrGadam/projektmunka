@@ -71,7 +71,7 @@ Szállítás (25 pont):
 
 3. **CI (9)**: egyetlen workflow: ruff lint, pytest, docker build, Trivy scan
    (HIGH/CRITICAL esetén bukjon), Syft SBOM, push GHCR-be `sha-<commit>` taggel. A CI utolsó
-   lépése a `deploy/kustomization.yaml` image tagjének frissítése és commitolása (GitOps trigger).
+   lépése a `deploy/base/kustomization.yaml` image tagjének frissítése és commitolása (GitOps trigger).
 4. **Artifact/security (7)**: Trivy riport és SBOM artifactként feltöltve, nem root konténer,
    `readOnlyRootFilesystem` (a `/data` PVC kivételével), resource limitek, SHA tag (nincs
    `latest`), SSRF védelem. Cosign nem kell.
@@ -106,10 +106,10 @@ Szállítás (25 pont):
 | 1 | Rendszerhatár, architektúra ábra | `app/main.py`, `app/worker.py`, `app/db.py`, `README.md` |
 | 2 | `make up/test/down`, indítás | `Makefile`, `README.md` |
 | 3 | CI workflow | `.github/workflows/ci.yml` |
-| 4 | Artifact/security | `ci.yml`, `deploy/deployment.yaml`, `app/worker.py`, `tests/test_ssrf.py` |
-| 5 | Bad release, rollback | `deploy/deployment.yaml`, `app/main.py`, `Makefile`, `docs/EVIDENCE.md` |
-| 6 | GitOps | `infra/argocd-application.yaml`, `deploy/kustomization.yaml` |
+| 4 | Artifact/security | `ci.yml`, `deploy/base/deployment.yaml`, `app/worker.py`, `tests/test_ssrf.py` |
+| 5 | Bad release, rollback | `deploy/base/deployment.yaml`, `app/main.py`, `Makefile`, `docs/EVIDENCE.md` |
+| 6 | GitOps | `infra/argocd-application.yaml`, `deploy/base/kustomization.yaml` |
 | 7 | IaC | `infra/*.tf` |
-| 8 | Obs/SLO, chaos | `deploy/grafana-dashboard.yaml`, `deploy/prometheusrule.yaml`, `deploy/servicemonitor.yaml`, `README.md`, `Makefile` |
-| 9 | Recovery | `deploy/backup-cronjob.yaml`, `Makefile`, `README.md`, `docs/EVIDENCE.md` |
+| 8 | Obs/SLO, chaos | `deploy/monitoring/grafana-dashboard.yaml`, `deploy/monitoring/prometheusrule.yaml`, `deploy/monitoring/servicemonitor.yaml`, `README.md`, `Makefile` |
+| 9 | Recovery | `deploy/base/backup-cronjob.yaml`, `Makefile`, `README.md`, `docs/EVIDENCE.md` |
 | 10 | AI-audit | `AI_AUDIT.md` |
