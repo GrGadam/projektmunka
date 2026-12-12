@@ -41,7 +41,7 @@ spec:
               value: "0"
             # CHAOS_5XX=1 makes /servers* return 500 while readiness stays green.
             - name: CHAOS_5XX
-              value: "0"
+              value: "1"
           readinessProbe:
             httpGet:
               path: /readyz
