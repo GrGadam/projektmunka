@@ -1,5 +1,5 @@
 locals {
-  namespaces = toset(["mc-monitor", "argocd", "monitoring"])
+  namespaces = toset(["mc-monitor", "mc-monitor-dev", "argocd", "monitoring"])
 }
 
 resource "kubernetes_namespace" "this" {
@@ -74,10 +74,32 @@ resource "kubernetes_secret_v1" "argocd_repo" {
 
 # kubectl provider: the Application CRD only exists after the argo-cd Helm release,
 # which makes kubernetes_manifest fail at plan time.
+# One Application per environment; both point at overlays of the same base.
 resource "kubectl_manifest" "argocd_application" {
   yaml_body = templatefile("${path.module}/argocd-application.yaml", {
-    repo_url = var.git_repo_url
-    revision = var.git_target_revision
+    name      = "mc-monitor"
+    path      = "deploy/overlays/prod"
+    namespace = "mc-monitor"
+    repo_url  = var.git_repo_url
+    revision  = var.git_target_revision
+  })
+
+  wait_for_rollout = false
+
+  depends_on = [
+    helm_release.argocd,
+    helm_release.kube_prometheus_stack,
+    kubernetes_secret_v1.argocd_repo,
+  ]
+}
+
+resource "kubectl_manifest" "argocd_application_dev" {
+  yaml_body = templatefile("${path.module}/argocd-application.yaml", {
+    name      = "mc-monitor-dev"
+    path      = "deploy/overlays/dev"
+    namespace = "mc-monitor-dev"
+    repo_url  = var.git_repo_url
+    revision  = var.git_target_revision
   })
 
   wait_for_rollout = false

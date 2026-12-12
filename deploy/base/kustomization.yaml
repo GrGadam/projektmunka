@@ -6,9 +6,6 @@ resources:
   - service.yaml
   - pvc.yaml
   - backup-cronjob.yaml
-  - servicemonitor.yaml
-  - prometheusrule.yaml
-  - grafana-dashboard.yaml
 images:
   - name: ghcr.io/change-me/mc-monitor
     newName: ghcr.io/grgadam/projektmunka

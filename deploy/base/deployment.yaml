@@ -42,6 +42,9 @@ spec:
             # CHAOS_5XX=1 makes /servers* return 500 while readiness stays green.
             - name: CHAOS_5XX
               value: "0"
+            # Worker/API log level (INFO, DEBUG, WARNING); logs go to stdout.
+            - name: LOG_LEVEL
+              value: INFO
           readinessProbe:
             httpGet:
               path: /readyz

@@ -4,6 +4,7 @@ export PATH := $(TOOLS):$(PATH)
 
 CLUSTER ?= mc-monitor
 NS ?= mc-monitor
+APP ?= mc-monitor
 # Derived from the git origin, so a fresh clone needs no manual editing.
 GIT_URL ?= $(shell git remote get-url origin 2>/dev/null)
 REPO_HTTPS := $(shell printf '%s' '$(GIT_URL)' | sed -E 's#^git@([^:]+):#https://\1/#')
@@ -17,7 +18,7 @@ SYNC_WAIT ?= 300
 
 .PHONY: bootstrap up down deps test lint image cluster terraform sync port-forward \
         argocd-password bad-release rollback chaos backup restore restore-apply urls app-status \
-        pods rollout env-check pf-api pf-prom pf-grafana alerts kubeconfig
+        pods rollout env-check pf-api pf-prom pf-grafana alerts kubeconfig logs
 
 # First run on any machine: pinned k3d/kubectl/terraform into .tools/bin + test deps.
 bootstrap:
@@ -46,7 +47,7 @@ image:
 	@test -n "$(REPO)" || { echo "No git origin. Run: git remote add origin git@github.com:<user>/<repo>.git"; exit 1; }
 	docker build -f app/Dockerfile -t $(IMAGE):$(TAG) .
 	k3d image import -c $(CLUSTER) $(IMAGE):$(TAG)
-	@echo "imported $(IMAGE):$(TAG) locally; the deployed tag is still the one in deploy/kustomization.yaml"
+	@echo "imported $(IMAGE):$(TAG) locally; the deployed tag is still the one in deploy/base/kustomization.yaml"
 
 kubeconfig:
 	@k3d kubeconfig write $(CLUSTER) >/dev/null && echo "kubeconfig refreshed for $(CLUSTER)"
@@ -57,9 +58,9 @@ terraform:
 		terraform apply -auto-approve -input=false $(if $(REPO_HTTPS),-var='git_repo_url=$(REPO_HTTPS)',)
 
 app-status:
-	@kubectl -n argocd get application mc-monitor \
+	@kubectl -n argocd get application $(APP) \
 		-o jsonpath='sync={.status.sync.status} health={.status.health.status}{"\n"}'
-	@kubectl -n argocd get application mc-monitor \
+	@kubectl -n argocd get application $(APP) \
 		-o jsonpath='{range .status.conditions[*]}{.type}: {.message}{"\n"}{end}'
 
 # kubectl without touching your shell PATH (works in fish too).
@@ -86,6 +87,10 @@ pf-grafana:
 alerts:
 	@curl -s localhost:9090/api/v1/alerts \
 		| tr ',' '\n' | grep -E '"alertname"|"state"' | sed 's/[{}" ]//g' | paste - -
+
+# App logs (stdout). Dev: make logs NS=mc-monitor-dev
+logs:
+	kubectl -n $(NS) logs deploy/mc-monitor --tail=50 -f
 
 sync:
 	kubectl -n argocd rollout status deploy/argocd-server --timeout=600s
@@ -130,8 +135,8 @@ argocd-password:
 # Bad release: BAD_VERSION=1 -> /readyz 500 -> new pod never Ready, old pod keeps serving.
 # [skip ci] keeps the CI from adding commits on top, so `git revert HEAD` reverts exactly this one.
 bad-release:
-	sed -i.bak -e '/name: BAD_VERSION/ {' -e 'n' -e 's/value: "0"/value: "1"/' -e '}' deploy/deployment.yaml && rm -f deploy/deployment.yaml.bak
-	git commit -m "chore: enable BAD_VERSION for bad release demo [skip ci]" -- deploy/deployment.yaml
+	sed -i.bak -e '/name: BAD_VERSION/ {' -e 'n' -e 's/value: "0"/value: "1"/' -e '}' deploy/base/deployment.yaml && rm -f deploy/base/deployment.yaml.bak
+	git commit -m "chore: enable BAD_VERSION for bad release demo [skip ci]" -- deploy/base/deployment.yaml
 	git push
 	@echo "Rollout stuck, old pod still serving. Revert with: make rollback"
 
@@ -143,8 +148,8 @@ rollback:
 
 # Chaos: 500s on /servers* with readiness green, so the SLO burn-rate alert can fire.
 chaos:
-	sed -i.bak -e '/name: CHAOS_5XX/ {' -e 'n' -e 's/value: "0"/value: "1"/' -e '}' deploy/deployment.yaml && rm -f deploy/deployment.yaml.bak
-	git commit -m "chore: inject 5xx for SLO alert demo [skip ci]" -- deploy/deployment.yaml
+	sed -i.bak -e '/name: CHAOS_5XX/ {' -e 'n' -e 's/value: "0"/value: "1"/' -e '}' deploy/base/deployment.yaml && rm -f deploy/base/deployment.yaml.bak
+	git commit -m "chore: inject 5xx for SLO alert demo [skip ci]" -- deploy/base/deployment.yaml
 	git push
 	@echo "MCApiErrorBudgetBurnFast fires after ~8-10 min of sustained 5xx traffic. Revert with: make rollback"
 

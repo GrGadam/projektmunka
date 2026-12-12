@@ -104,8 +104,8 @@ jobs:
         run: |
           sed -i -E \
             "s|^([[:space:]]*newName:) .*|\1 ${IMAGE}|; s|^([[:space:]]*newTag:) .*|\1 ${TAG}|" \
-            deploy/kustomization.yaml
-          if git diff --quiet -- deploy/kustomization.yaml; then
+            deploy/base/kustomization.yaml
+          if git diff --quiet -- deploy/base/kustomization.yaml; then
             echo "image tag unchanged"
             exit 0
           fi

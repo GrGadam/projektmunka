@@ -1,0 +1,42 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: mc-monitor-dev
+resources:
+  - ../../base
+patches:
+  - target:
+      kind: Deployment
+      name: mc-monitor
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: mc-monitor
+      spec:
+        template:
+          spec:
+            containers:
+              - name: app
+                env:
+                  - name: CHECK_INTERVAL
+                    value: "60"
+                  - name: LOG_LEVEL
+                    value: DEBUG
+                resources:
+                  requests:
+                    cpu: 20m
+                    memory: 32Mi
+                  limits:
+                    cpu: 200m
+                    memory: 128Mi
+  # The dev environment is disposable: no hourly backups.
+  - target:
+      kind: CronJob
+      name: mc-monitor-backup
+    patch: |-
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: mc-monitor-backup
+      spec:
+        suspend: true

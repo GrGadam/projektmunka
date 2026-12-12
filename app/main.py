@@ -15,6 +15,10 @@ from pydantic import BaseModel, Field, field_validator
 from app import db, worker
 
 log = logging.getLogger("api")
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
 http_requests_total = Counter("http_requests_total", "HTTP requests by status", ["status"])
 http_request_duration_seconds = Histogram(
     "http_request_duration_seconds",
