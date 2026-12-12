@@ -17,10 +17,11 @@ fájlra vagy tényleges futási eredményre mutat; ahol futás kell, a parancs a
 | 9 | Trivy pinelt `aquasec/trivy` image-mel, a lokális image-en (`--image-src docker`) | elfogadva | A frissen buildelt, még nem pusholt image-et kell szkennelni; nincs action-verzió feloldás és registry auth | `.github/workflows/ci.yml` |
 | 10 | `apt-get upgrade` a runtime image-ben | elfogadva | A `python:3.12-slim` 13 javítható HIGH/CRITICAL csomagot hozott (apt, glibc, openssl, zlib, zstd) | `app/Dockerfile`; Trivy: 13 -> 0 HIGH/CRITICAL |
 | 11 | Privát repóhoz Argo CD repository secret a Terraformból (`git_token`, `count`) | elfogadva | A token nem kerül shell történetbe, a klaszterbe kézzel nem nyúlunk, a secret csak akkor jön létre, ha kell | `infra/main.tf`, `infra/variables.tf` |
-| 12 | Argo Rollouts bevezetése canary/rollbackhez | elutasítva | Egy replika, natív RollingUpdate + readiness + `git revert` lefedi a pontozást; plusz CRD és controller felesleges | `deploy/deployment.yaml` `strategy` |
-| 13 | Helm chart a saját alkalmazásra | elutasítva | A feladat Kustomize-t ír elő; Helm csak third-party (Argo CD, kube-prometheus-stack) | `deploy/kustomization.yaml`, `infra/main.tf` |
-| 14 | PostgreSQL + ORM + migrációs keretrendszer | elutasítva | Egy író, néhány ezer sor; az SQLite a PVC-n elég, nincs plusz StatefulSet/operator | `app/db.py` |
-| 15 | Cosign image-aláírás | elutasítva | A feladat nem kéri; Trivy + SBOM + SHA tag lefedi a security pontokat | `.github/workflows/ci.yml` |
-| 16 | Service mesh (Istio/Linkerd) és Vault | elutasítva | Egy szolgáltatás, nincs service-to-service titokkezelés; jelentős üzemeltetési többlet nulla pontért | rendszerhatár a `README.md`-ben |
-| 17 | Külön worker Deployment vagy frontend | elutasítva | A feladat asyncio taskot ír elő az app processzén belül; a frontend nem része a pontozásnak | `app/main.py` `lifespan()`, `deploy/grafana-dashboard.yaml` |
-| 18 | Két replika a rendelkezésre állásért | elutasítva | Két író ugyanarra az SQLite fájlra RWO PVC-n nem megbízható; a feladat 1 replikát ír | `deploy/deployment.yaml` `replicas: 1` |
+| 12 | A `make up` ne írjon a repóba: ne buildeljen/pusholjon lokális taget, a deployolt tag mindig a CI által publikált legyen | elfogadva | Tiszta gépen, írásjog nélkül is reprodukálható a setup; egy lokális tag commitolása olyan image-re mutatna, ami nincs a GHCR-ben | `Makefile` `up`/`image`, `README.md` |
+| 13 | Argo Rollouts bevezetése canary/rollbackhez | elutasítva | Egy replika, natív RollingUpdate + readiness + `git revert` lefedi a pontozást; plusz CRD és controller felesleges | `deploy/deployment.yaml` `strategy` |
+| 14 | Helm chart a saját alkalmazásra | elutasítva | A feladat Kustomize-t ír elő; Helm csak third-party (Argo CD, kube-prometheus-stack) | `deploy/kustomization.yaml`, `infra/main.tf` |
+| 15 | PostgreSQL + ORM + migrációs keretrendszer | elutasítva | Egy író, néhány ezer sor; az SQLite a PVC-n elég, nincs plusz StatefulSet/operator | `app/db.py` |
+| 16 | Cosign image-aláírás | elutasítva | A feladat nem kéri; Trivy + SBOM + SHA tag lefedi a security pontokat | `.github/workflows/ci.yml` |
+| 17 | Service mesh (Istio/Linkerd) és Vault | elutasítva | Egy szolgáltatás, nincs service-to-service titokkezelés; jelentős üzemeltetési többlet nulla pontért | rendszerhatár a `README.md`-ben |
+| 18 | Külön worker Deployment vagy frontend | elutasítva | A feladat asyncio taskot ír elő az app processzén belül; a frontend nem része a pontozásnak | `app/main.py` `lifespan()`, `deploy/grafana-dashboard.yaml` |
+| 19 | Két replika a rendelkezésre állásért | elutasítva | Két író ugyanarra az SQLite fájlra RWO PVC-n nem megbízható; a feladat 1 replikát ír | `deploy/deployment.yaml` `replicas: 1` |

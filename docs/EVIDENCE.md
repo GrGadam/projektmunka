@@ -17,6 +17,9 @@ Kimenet (`make up` vége): `Apply complete! Resources: 6 added`, majd
 `deployment "mc-monitor" successfully rolled out` és `Ready.`
 Kimenet (`make app-status`): `sync=Synced health=Healthy`
 
+A `make up` a repóba nem ír: az Argo CD a `deploy/kustomization.yaml`-ban lévő (CI által a
+GHCR-be töltött) image taget deployolja, ezért írásjog nélküli tiszta gépen is lefut.
+
 ## 1. Tesztek és lint
 
 ```bash
@@ -25,6 +28,15 @@ make test
 ```
 
 Kimenet: `All checks passed!` és `33 passed`.
+
+Automatikusan bizonyított felhasználói út (a CI-ban is ez fut): a `TestClient` a valódi
+ASGI appot és a valódi SQLite-ot használja, csak a Minecraft szerver van mockolva.
+
+- `test_add_server_then_status_and_history`: POST -> 201, worker ciklus -> status `up:true`
+  players/latency/version, history 2 elem
+- `test_unreachable_target_is_down_not_error`: nincs válasz -> `up:false`, HTTP 200
+- `test_forbidden_address_rejected`: 9 tiltott cím -> 422
+- `test_readyz_fails_when_database_unavailable`: DB kiesés -> 503, `/readyz` 503
 
 DB-kiesés hibaútja (ugyanezt fedi két teszt):
 
@@ -111,8 +123,9 @@ kubectl -n mc-monitor get deploy mc-monitor -o jsonpath='{.spec.template.spec.co
 kubectl -n mc-monitor get pods
 ```
 
-Kimenet: `sync=Synced health=Healthy`; revision `50d5be539ec0...`; image
-`ghcr.io/grgadam/projektmunka:sha-d21f54de7e31`; pod `1/1 Running`.
+Kimenet: `sync=Synced health=Healthy`; revision a legutóbbi CI bump commit; image
+`ghcr.io/grgadam/projektmunka:sha-<commit>` (a futás idején `sha-bd6c750fd1b9`); pod
+`1/1 Running`.
 
 SelfHeal (opcionális):
 
@@ -177,7 +190,8 @@ kubectl -n mc-monitor exec deploy/mc-monitor -- ls -l /backup
 make restore
 ```
 
-Kimenet: a backup Job `Completed`; `/backup/monitor-20261211T22.db` (24 KB);
+Kimenet: a backup Job `Completed`; `/backup/monitor-20261211T22.db` és
+`/backup/monitor-20261212T16.db` (óránkénti CronJob, a fájlnév UTC óra);
 `restored /backup/monitor-20261211T22.db`, `real 0m0.311s` (RTO-mérés).
 
 ## 9. AI-audit

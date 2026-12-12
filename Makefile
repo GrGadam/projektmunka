@@ -17,7 +17,7 @@ SYNC_WAIT ?= 300
 
 .PHONY: bootstrap up down deps test lint image cluster terraform sync port-forward \
         argocd-password bad-release rollback chaos backup restore restore-apply urls app-status \
-        pods rollout env-check pf-api pf-prom pf-grafana alerts
+        pods rollout env-check pf-api pf-prom pf-grafana alerts kubeconfig
 
 # First run on any machine: pinned k3d/kubectl/terraform into .tools/bin + test deps.
 bootstrap:
@@ -25,7 +25,9 @@ bootstrap:
 	$(MAKE) deps
 
 # One command: k3d cluster, local image, Terraform (Argo CD + monitoring), sync wait.
-up: bootstrap cluster image terraform sync
+# One command: k3d cluster, Terraform (Argo CD + monitoring), then Argo CD deploys the
+# image tag committed in deploy/ (published to GHCR by CI). No repo write needed.
+up: bootstrap cluster terraform sync
 	@echo "Ready. Argo CD UI: make port-forward  |  admin password: make argocd-password"
 
 urls:
@@ -38,15 +40,16 @@ cluster:
 	@k3d cluster list --no-headers 2>/dev/null | awk '{print $$1}' | grep -qx '$(CLUSTER)' \
 		|| k3d cluster create $(CLUSTER) --agents 1 --wait
 
+# Local debug only: build the image and import it into k3d. It does NOT change the deployed
+# tag; the cluster keeps running what Argo CD deploys from deploy/ (CI-published image).
 image:
 	@test -n "$(REPO)" || { echo "No git origin. Run: git remote add origin git@github.com:<user>/<repo>.git"; exit 1; }
 	docker build -f app/Dockerfile -t $(IMAGE):$(TAG) .
 	k3d image import -c $(CLUSTER) $(IMAGE):$(TAG)
-	sed -i -E 's|^([[:space:]]*newName:) .*|\1 $(IMAGE)|; s|^([[:space:]]*newTag:) .*|\1 $(TAG)|' deploy/kustomization.yaml
-	@if ! git diff --quiet -- deploy/kustomization.yaml; then \
-		echo "pushing image tag $(TAG) so Argo CD can see it"; \
-		git commit -m "chore(deploy): local image $(TAG) [skip ci]" -- deploy/kustomization.yaml && git push; \
-	fi
+	@echo "imported $(IMAGE):$(TAG) locally; the deployed tag is still the one in deploy/kustomization.yaml"
+
+kubeconfig:
+	@k3d kubeconfig write $(CLUSTER) >/dev/null && echo "kubeconfig refreshed for $(CLUSTER)"
 
 terraform:
 	cd infra && terraform init -input=false && \
@@ -98,7 +101,10 @@ sync:
 		fi; \
 		sleep 5; \
 	done
-	kubectl -n $(NS) rollout status deploy/mc-monitor --timeout=300s
+	@kubectl -n $(NS) rollout status deploy/mc-monitor --timeout=180s || { \
+		echo "--- pods:"; kubectl -n $(NS) get pods; \
+		echo "ImagePullBackOff? A deploy/ tag image-e nincs a GHCR-ben (várd meg a CI-t), vagy a package privát."; \
+		exit 1; }
 
 down:
 	k3d cluster delete $(CLUSTER)

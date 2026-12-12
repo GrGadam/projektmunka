@@ -87,7 +87,8 @@ tartományt is). A ping a validált IP-re megy, nem a hostnévre. Ping timeout 3
 - GitHub repó `origin` remote-mal, már pusholva (Argo CD onnan húz)
 - a repó **public**, vagy privát esetén `GIT_TOKEN` (fine-grained PAT, `Contents: read-only`)
   a `make up`-hoz
-- GHCR csomag olvasható a klaszterből, vagy a `make up` importálja a helyi image-et
+- a `deploy/kustomization.yaml`-ban lévő tag image-e elérhető a GHCR-ből (a CI tölti fel;
+  a package legyen public, vagy imagePullSecret kell a klaszterben)
 
 A többi CLI-t (`k3d`, `kubectl`, `terraform`) a `make bootstrap` letölti a `.tools/bin`-be:
 pinelt verziók, sha256 ellenőrzés, root nélkül, idempotensen. A `Makefile` a `.tools/bin`-t
@@ -102,9 +103,10 @@ GHCR útvonal) és az Argo CD repo URL-t. Ellenőrzés: `make urls`. Felülírá
 
 ## Indítás 5 lépésben
 
-1. `make up` – bootstrap (k3d/kubectl/terraform a `.tools/bin`-be), k3d klaszter, image
-   build + import, Terraform (namespace-ek, Argo CD, kube-prometheus-stack, Argo Application),
-   majd rollout várakozás. A függőségeket az első futás szedi le.
+1. `make up` – bootstrap (k3d/kubectl/terraform a `.tools/bin`-be), k3d klaszter, Terraform
+   (namespace-ek, Argo CD, kube-prometheus-stack, Argo Application), majd megvárja, hogy az
+   Argo CD deployolja a repóban lévő image taget a GHCR-ből. A repóba nem ír és nem pushol,
+   így tiszta gépen, írásjog nélkül is lefut.
 2. `make argocd-password` – kiírja az Argo CD admin jelszót.
 3. `make port-forward` – Argo CD UI a http://localhost:8080 címen.
 4. `kubectl -n mc-monitor port-forward svc/mc-monitor 8000:80` – API lokálisan.
@@ -146,7 +148,9 @@ hibautakat (DB kiesés 503 + readyz recovery, `BAD_VERSION` 500, `CHAOS_5XX` 500
 | `make pods` / `make rollout` / `make env-check` | podok, rollout állapot, `BAD_VERSION`/`CHAOS_5XX` értékek |
 | `make pf-api` / `make pf-prom` / `make pf-grafana` | port-forward az API-hoz, Prometheushoz, Grafanához |
 | `make alerts` | a Prometheus aktuális alertjei (a `pf-prom` mellett) |
-| `make up` / `make down` | klaszter + image + Terraform + Argo CD ki-/bekapcsolás |
+| `make up` / `make down` | klaszter + Terraform + Argo CD ki-/bekapcsolás (a repóban lévő image taggel) |
+| `make image` | lokális debug: image build + k3d import; a deployolt taget nem változtatja |
+| `make kubeconfig` | a k3d kubeconfig újraírása (újraindítás után elavult port esetén) |
 | `make test` / `make lint` | pytest / ruff |
 | `make bad-release` | `BAD_VERSION=1` commit -> readiness 500, rollout beragad |
 | `make rollback` | `git revert` az utolsó manifest commitra, Argo CD visszaállít |
@@ -155,6 +159,9 @@ hibautakat (DB kiesés 503 + readyz recovery, `BAD_VERSION` 500, `CHAOS_5XX` 500
 | `make restore` | adat törlése + visszaállítás a legfrissebb backupból, RTO mérés |
 
 ## Demók (bizonyítékokhoz)
+
+A `make bad-release`, `make chaos` és `make rollback` a repóba commitol és pushol
+(`[skip ci]`-vel), ezért ezekhez írásjog kell a repóra. A `make up` nem ír a repóba.
 
 Rossz release: a `/readyz` 500 miatt az új pod nem kap forgalmat, a régi fut tovább.
 
@@ -196,13 +203,11 @@ végtelen commit-ciklust.
 A `make bad-release`, `make chaos` és `make rollback` szintén csak commitol és pushol
 (`[skip ci]`-vel), a klasztert nem piszkálja.
 
-A `make up` a helyi image tagjére állítja a `deploy/kustomization.yaml` `newName`/`newTag`
-értékét, és ha változott, commitolja és pusholja
-(`chore(deploy): local image ... [skip ci]`), mert az Argo CD a GitHubról olvas, nem a
-munkakönyvtárból. A tag tartalom-alapú (`sha-<app fájlok hash>`), ezért a `make up`
-ismétlése nem gyárt új commitot. A CI később `sha-<commit>` tagre írja át, ezért a GHCR
-csomagnak publiknak kell lennie (vagy imagePullSecret kell a klaszterben). Ha a CI közben
-commitolt, a következő `make up` előtt `git pull --rebase`.
+A deployolt image tagje mindig a repóban van: a CI írja a `sha-<commit>` taget a
+`deploy/kustomization.yaml`-ba, az Argo CD pedig ezt deployolja a GHCR-ből. Ezért a `make up`
+tiszta gépen is működik írásjog nélkül; a `make image` csak lokális debug (build + k3d import),
+a deployolt taget nem változtatja. Ha a CI közben commitolt, a következő `make up` előtt
+`git pull --rebase`.
 
 ## SLO-k
 
@@ -222,6 +227,18 @@ kb. 50 perc alatt használja el az 1 órás budgetet.
 - RTO: **10 perc** (a mért restore jellemzően másodpercek; a `make restore` `time`-mal méri).
 - A backup a `mc-monitor-backup` PVC-re kerül, a CronJob a Python `sqlite3` backup API-t
   használja (a `.backup` művelettel ekvivalens, nem kell CLI a image-be).
+
+## Hibakeresés
+
+| Tünet | Megoldás |
+|---|---|
+| `kubectl` `connection refused`, `0.0.0.0:<port>` | k3d újraindítás után elavult kubeconfig: `make kubeconfig` |
+| `ImagePullBackOff` | a `deploy/` tag image-e nincs a GHCR-ben: várd meg a CI-t, vagy tedd publikussá a package-et |
+| Argo `authentication required` | privát repó: `make up GIT_TOKEN=...`, vagy tedd publická a repót |
+| `terraform` `chart version not found` | a `# ELLENŐRIZD` verziók a `infra/variables.tf`-ban; `helm search repo ... --versions` |
+| `make bootstrap`: `MISSING docker` | a Docker nem telepíthető bootstrapből; indítsd el a daemont |
+| `make test`: `No module named pytest` | `make deps` |
+| `make bad-release` push rejected | nincs írásjog/upstream; `git pull --rebase`, majd újra |
 
 ## Korlátok
 
