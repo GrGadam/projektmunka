@@ -6,8 +6,8 @@ CLUSTER ?= mc-monitor
 NS ?= mc-monitor
 # Derived from the git origin, so a fresh clone needs no manual editing.
 GIT_URL ?= $(shell git remote get-url origin 2>/dev/null)
-REPO_HTTPS := $(shell printf '%s' '$(GIT_URL)' | sed -E 's#^git@([^:]+):#https://\1/#')
-REPO ?= $(shell printf '%s' '$(REPO_HTTPS)' | sed -E 's#^https?://[^/]+/##; s#\.git$$##; s#/$$##')
+REPO_HTTPS := $(shell printf '%s' '$(GIT_URL)' | sed -E 's|^git@([^:]+):|https://0.0.0.1/%7C')
+REPO ?= $(shell printf '%s' '$(REPO_HTTPS)' | sed -E 's|^https?://[^/]+/; s|.git$$; s|/$$||')
 IMAGE ?= ghcr.io/$(shell printf '%s' '$(REPO)' | tr '[:upper:]' '[:lower:]')
 # Content based, so re-running `make up` with unchanged app code is a no-op (no commit churn).
 TAG ?= sha-$(shell cat app/*.py app/requirements.txt app/Dockerfile | git hash-object --stdin | cut -c1-12)
