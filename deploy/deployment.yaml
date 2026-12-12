@@ -38,7 +38,7 @@ spec:
               value: /data/monitor.db
             # BAD_VERSION=1 makes /readyz return 500 (bad release demo).
             - name: BAD_VERSION
-              value: "0"
+              value: "1"
             # CHAOS_5XX=1 makes /servers* return 500 while readiness stays green.
             - name: CHAOS_5XX
               value: "0"
