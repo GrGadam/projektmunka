@@ -62,6 +62,9 @@ install_terraform() {
 }
 
 command -v python3 >/dev/null || die "python3 is required (tests + terraform zip)"
+if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)'; then
+  die "python3 >= 3.12 required (found $(python3 -V 2>&1)). macOS: brew install python@3.12"
+fi
 command -v curl >/dev/null || die "curl is required to download the tools"
 
 echo "bootstrap: $OS/$ARCH -> $BIN"
@@ -72,6 +75,7 @@ have terraform || install_terraform
 "$BIN/k3d" version | head -1
 "$BIN/kubectl" version --client | head -1
 "$BIN/terraform" version | head -1
+python3 --version
 
 # docker is the one dependency we cannot install without root.
 status=0

@@ -82,11 +82,13 @@ tartományt is). A ping a validált IP-re megy, nem a hostnévre. Ping timeout 3
 
 ## Előfeltételek
 
-- Docker (működő daemon) – ez az egyetlen dolog, amit a bootstrap nem tud telepíteni
-- git, make, python3 (a tesztekhez és a Terraform zip kicsomagolásához)
-- macOS: **GNU make** kell (`brew install make`), és utána `gmake` a `make` helyett;
-  a k3d-hez Docker Desktop. A Makefile-ban nincs BSD-specifikus hívás (`sed -i.bak`,
-  nincs `seq`), a bootstrap letölti a darwin/arm64 binárisokat is.
+- Docker (működő daemon) – ezt a bootstrap nem tudja telepíteni
+- **Python 3.12+** a hoston: a konténer `python:3.12-slim`, a CI is 3.12. A host Python kell a
+  `make deps` / `make test` futtatásához és a bootstrap Terraform zip-kicsomagolásához
+  (a `scripts/bootstrap.sh` ellenőrzi a verziót).
+- git, make. macOS-en **GNU make** kell (`brew install make`), utána `gmake` a `make` helyett;
+  Python: `brew install python@3.12`. A k3d-hez Docker Desktop. A Makefile hordozható
+  (`sed -i.bak`, nincs `seq`), a bootstrap letölti a darwin/arm64 binárisokat is.
 - GitHub repó `origin` remote-mal, már pusholva (Argo CD onnan húz)
 - a repó **public**, vagy privát esetén `GIT_TOKEN` (fine-grained PAT, `Contents: read-only`)
   a `make up`-hoz

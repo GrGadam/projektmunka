@@ -11,7 +11,8 @@ make app-status
 ```
 
 Kimenet (bootstrap): `bootstrap: linux/amd64 -> .../.tools/bin`, `k3d version v5.9.0`,
-`Client Version: v1.37.4`, `Terraform v1.17.3`.
+`Client Version: v1.37.4`, `Terraform v1.17.3`, `Python 3.14.10` (a hoston; a konténer és a
+CI 3.12-t használ).
 Kimenet (`make up` vége): `Apply complete! Resources: 6 added`, majd
 `deployment "mc-monitor" successfully rolled out` és `Ready.`
 Kimenet (`make app-status`): `sync=Synced health=Healthy`
@@ -54,8 +55,8 @@ Kimenet: `503`, majd `200`; a logban két egysoros warning, traceback nélkül
 
 Run: https://github.com/GrGadam/projektmunka/actions/runs/49012892309
 
-Kimenet: `conclusion=success`, minden lépés zöld (lint, test, build, Syft SBOM, Trivy,
-artifact feltöltés, GHCR login/push, manifest tag commit). A Trivy `exit-code 1` mellett fut,
+Kimenet: `conclusion=success`, minden lépés zöld (lint, Makefile sanity, test, build, Syft SBOM,
+Trivy, artifact feltöltés, GHCR login/push, manifest tag commit). A Trivy `exit-code 1` mellett fut,
 tehát 0 HIGH/CRITICAL. Az artifact neve `security-reports` (`trivy-report.txt`,
 `sbom.spdx.json`). A run után a bump commit `fca56e3` (`sha-a9bfb8acf844`).
 
