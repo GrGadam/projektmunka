@@ -33,6 +33,15 @@ jobs:
       - name: Lint
         run: ruff check app tests
 
+      # Catches a Makefile that parses but derives no image/repo (e.g. a broken sed).
+      - name: Makefile sanity
+        run: |
+          make -n urls >/dev/null
+          urls=$(make -s urls)
+          echo "$urls"
+          echo "$urls" | grep -Eq '^image *= *ghcr\.io/[^/]+/[^/]+$'
+          echo "$urls" | grep -Eq '^tag *= *sha-[0-9a-f]{12}$'
+
       - name: Test
         run: pytest -q
 
