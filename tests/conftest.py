@@ -8,6 +8,9 @@ from fastapi.testclient import TestClient
 
 from app import db, main, worker
 
+# The hostnames below (mc.example.com, ...) are placeholders: DNS is mocked with
+# public_dns(), so the tests never touch the network and never need a real server.
+
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):

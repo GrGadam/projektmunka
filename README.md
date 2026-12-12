@@ -132,7 +132,11 @@ GHCR útvonal) és az Argo CD repo URL-t. Ellenőrzés: `make urls`. Felülírá
 2. `make argocd-password` – kiírja az Argo CD admin jelszót.
 3. `make port-forward` – Argo CD UI a http://localhost:8080 címen.
 4. `kubectl -n mc-monitor port-forward svc/mc-monitor 8000:80` – API lokálisan.
-5. `curl -X POST localhost:8000/servers -H 'content-type: application/json' -d '{"host":"mc.example.com","port":25565}'`
+5. `curl -X POST localhost:8000/servers -H 'content-type: application/json' -d '{"host":"play.cubecraft.net","port":25565}'`
+
+A fenti `play.cubecraft.net:25565` egy létező Java Edition szerver, csak példa: **ide mindig
+egy létező szerver `host:port` címe kell**. A dokumentációban és a tesztfixture-ökben szereplő
+`mc.example.com` csak placeholder (a tesztekben a DNS mockolt), éles kéréshez nem használható.
 
 Leállítás: `make down`.
 
