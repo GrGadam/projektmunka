@@ -5,7 +5,8 @@ Minecraft Java Edition szerverek állapotát figyelő szolgáltatás. A felhaszn
 SQLite-ba kerül, és HTTP API-n lekérdezhető: él-e a szerver, hányan vannak rajta, mennyi a
 késleltetés, milyen verziót futtat.
 
-További dokumentáció: `AI_AUDIT.md` (döntések), `docs/EVIDENCE.md` (futási bizonyítékok).
+További dokumentáció: `docs/FELADAT.md` (a kiírás és a pontozás),
+`AI_AUDIT.md` (döntések), `docs/EVIDENCE.md` (futási bizonyítékok).
 
 ## Architektúra
 
