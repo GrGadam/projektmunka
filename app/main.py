@@ -33,6 +33,7 @@ CHECK_COLUMNS = "checked_at, up, players_online, players_max, latency_ms, versio
 async def lifespan(_: FastAPI):
     try:
         db.init()
+        log.info("database ready: %s", db.DB_PATH)
     except db.DBUnavailable as exc:
         log.warning("database unavailable at startup: %s", exc)
     task = None

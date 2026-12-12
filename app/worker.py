@@ -72,6 +72,7 @@ async def check_once(path: str | None = None) -> None:
     rows = db.query(
         "SELECT id, host, port FROM servers ORDER BY id LIMIT ?", (MAX_TARGETS,), path=path
     )
+    log.debug("cycle: %d targets", len(rows))
     semaphore = asyncio.Semaphore(10)
 
     async def check(row: dict) -> None:
@@ -88,6 +89,7 @@ async def check_once(path: str | None = None) -> None:
 
 
 async def run_forever(path: str | None = None) -> None:
+    log.info("worker started: interval=%ss timeout=%ss", INTERVAL, PING_TIMEOUT)
     while True:
         try:
             await check_once(path)
